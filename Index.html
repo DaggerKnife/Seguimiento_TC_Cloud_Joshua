@@ -359,11 +359,11 @@
       document.getElementById(lblId).innerText = sel.length === 0 ? defaultTxt : (sel.length === 1 ? sel[0] : `${sel.length} seleccionados`);
     }
 
-    function getBankIcon(bankName) {
+    function getBankIcon(bankName, asHtml = true) {
       const b = rawData.diccionarios.find(d => d.tipo === 'Banco' && d.valor === bankName);
       if (b && b.icono) {
         if (b.icono.startsWith('http')) {
-          return `<img src="${b.icono}" class="w-5 h-5 inline-block object-contain bg-white rounded shadow-sm mr-1.5" alt="${bankName}">`;
+          return asHtml ? `<img src="${b.icono}" class="w-5 h-5 inline-block object-contain bg-white rounded shadow-sm mr-1.5" alt="${bankName}">` : '';
         }
         return b.icono + ' ';
       }
@@ -462,7 +462,7 @@
         // Line Chart (Banks over time)
         let sortedMonths = Object.keys(monthBankMap).sort();
         let allBanks = [...new Set(filtered.map(x=>x.Banco))];
-        let lineDatasets = allBanks.map((b, i) => ({ label: getBankIcon(b)+b, data: sortedMonths.map(m => monthBankMap[m][b] || 0), borderColor: colorPallete[i%colorPallete.length], tension: 0.3, fill: false }));
+        let lineDatasets = allBanks.map((b, i) => ({ label: getBankIcon(b, false)+b, data: sortedMonths.map(m => monthBankMap[m][b] || 0), borderColor: colorPallete[i%colorPallete.length], tension: 0.3, fill: false }));
         charts.c1l = new Chart(document.getElementById('c1-line').getContext('2d'), { type: 'line', data: { labels: sortedMonths, datasets: lineDatasets }, options: { plugins: {legend:{position:'top', labels:{boxWidth:10, font:{size:10}}}}, scales: { x: { grid: { display: false } } } } });
         
         let sortedPers = Object.keys(persMap).sort((a,b)=>persMap[b]-persMap[a]);
