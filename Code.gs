@@ -220,3 +220,53 @@ function deleteCompra(compraId) {
   }
   return "Compra y cuotas eliminadas";
 }
+
+function updateCompra(compraId, datos) {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("Compras");
+  var data = sheet.getDataRange().getValues();
+  for(var i = 1; i < data.length; i++) {
+    if(String(data[i][0]).replace(/\.0$/, '').trim() === String(compraId)) {
+      if (datos.fecha !== undefined) sheet.getRange(i+1, 2).setValue(datos.fecha);
+      if (datos.nombre !== undefined) sheet.getRange(i+1, 4).setValue(datos.nombre);
+      if (datos.monto !== undefined) sheet.getRange(i+1, 5).setValue(datos.monto);
+      if (datos.banco !== undefined) sheet.getRange(i+1, 9).setValue(datos.banco);
+      if (datos.comprador !== undefined) sheet.getRange(i+1, 10).setValue(datos.comprador);
+      if (datos.categoria !== undefined) sheet.getRange(i+1, 12).setValue(datos.categoria);
+      return "Compra actualizada";
+    }
+  }
+  return "Compra no encontrada";
+}
+
+function updateCuota(cuotaId, datos) {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("Cuotas_Pagos");
+  var data = sheet.getDataRange().getValues();
+  for(var i = 1; i < data.length; i++) {
+    if(String(data[i][0]).replace(/\.0$/, '').trim() === String(cuotaId)) {
+      if (datos.monto !== undefined) sheet.getRange(i+1, 4).setValue(datos.monto);
+      if (datos.fechaVencimiento !== undefined) sheet.getRange(i+1, 5).setValue(datos.fechaVencimiento);
+      if (datos.estado !== undefined) {
+         sheet.getRange(i+1, 6).setValue(datos.estado);
+         if (datos.estado === 'PAGADO' && data[i][5] !== 'PAGADO') sheet.getRange(i+1, 7).setValue(new Date().toISOString().split('T')[0]);
+         else if (datos.estado !== 'PAGADO') sheet.getRange(i+1, 7).setValue('');
+      }
+      return "Cuota actualizada";
+    }
+  }
+  return "Cuota no encontrada";
+}
+
+function deleteCuota(cuotaId) {
+  var ss = getSpreadsheet();
+  var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
+  var qData = cuotasSheet.getDataRange().getValues();
+  for(var i = qData.length - 1; i >= 1; i--) {
+    if(String(qData[i][0]).replace(/\.0$/, '').trim() === String(cuotaId)) {
+      cuotasSheet.deleteRow(i + 1);
+      return "Cuota eliminada";
+    }
+  }
+  return "Error";
+}
