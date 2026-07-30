@@ -173,7 +173,7 @@ function registrarCompra(datos) {
   for (var i = 1; i <= datos.cuotas; i++) {
     var cuotaId = Utilities.getUuid();
     var fechaVencimiento = new Date(baseDate.getTime());
-    fechaVencimiento.setMonth(fechaVencimiento.getMonth() + parseInt(datos.gracia) + i);
+    fechaVencimiento.setMonth(fechaVencimiento.getMonth() + parseInt(datos.gracia) + i - 1);
     cuotasToInsert.push([
       cuotaId, compraId, i, montoCuota, fechaVencimiento.toISOString().split('T')[0], 'PENDIENTE', ''
     ]);
@@ -225,18 +225,50 @@ function updateCompra(compraId, datos) {
   var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("Compras");
   var data = sheet.getDataRange().getValues();
+  var numCuotas = 1;
+  var rowIdx = -1;
+  
   for(var i = 1; i < data.length; i++) {
     if(String(data[i][0]).replace(/\.0$/, '').trim() === String(compraId)) {
-      if (datos.fecha !== undefined) sheet.getRange(i+1, 2).setValue(datos.fecha);
-      if (datos.nombre !== undefined) sheet.getRange(i+1, 4).setValue(datos.nombre);
-      if (datos.monto !== undefined) sheet.getRange(i+1, 5).setValue(datos.monto);
-      if (datos.banco !== undefined) sheet.getRange(i+1, 9).setValue(datos.banco);
-      if (datos.comprador !== undefined) sheet.getRange(i+1, 10).setValue(datos.comprador);
-      if (datos.categoria !== undefined) sheet.getRange(i+1, 12).setValue(datos.categoria);
-      return "Compra actualizada";
+      rowIdx = i + 1;
+      if (datos.fecha !== undefined) sheet.getRange(rowIdx, 2).setValue(datos.fecha);
+      if (datos.nombre !== undefined) sheet.getRange(rowIdx, 4).setValue(datos.nombre);
+      if (datos.monto !== undefined) {
+          sheet.getRange(rowIdx, 5).setValue(datos.monto);
+          numCuotas = parseInt(data[i][5]) || 1;
+          sheet.getRange(rowIdx, 7).setValue(datos.monto / numCuotas);
+      }
+      if (datos.banco !== undefined) sheet.getRange(rowIdx, 9).setValue(datos.banco);
+      if (datos.comprador !== undefined) sheet.getRange(rowIdx, 10).setValue(datos.comprador);
+      if (datos.gracia !== undefined) sheet.getRange(rowIdx, 11).setValue(datos.gracia);
+      if (datos.categoria !== undefined) sheet.getRange(rowIdx, 12).setValue(datos.categoria);
+      
+      if (numCuotas === 1) numCuotas = parseInt(data[i][5]) || 1;
+      break;
     }
   }
-  return "Compra no encontrada";
+  
+  if (rowIdx === -1) return "Compra no encontrada";
+  
+  if (datos.fecha !== undefined && datos.gracia !== undefined) {
+    var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
+    var qData = cuotasSheet.getDataRange().getValues();
+    var baseDate = new Date(datos.fecha);
+    var montoCuota = datos.monto / numCuotas;
+    
+    for (var i = 1; i < qData.length; i++) {
+      if (String(qData[i][1]).replace(/\.0$/, '').trim() === String(compraId)) {
+        var num = parseInt(qData[i][2]);
+        var fechaVencimiento = new Date(baseDate.getTime());
+        fechaVencimiento.setMonth(fechaVencimiento.getMonth() + parseInt(datos.gracia) + num - 1);
+        
+        if (datos.monto !== undefined) cuotasSheet.getRange(i + 1, 4).setValue(montoCuota);
+        cuotasSheet.getRange(i + 1, 5).setValue(fechaVencimiento.toISOString().split('T')[0]);
+      }
+    }
+  }
+  
+  return "Compra actualizada";
 }
 
 function updateCuota(cuotaId, datos) {
@@ -269,4 +301,76 @@ function deleteCuota(cuotaId) {
     }
   }
   return "Error";
+}
+
+function onOpen() {
+  var ui = SpreadsheetApp.getUi();
+  ui.createMenu('Seguimiento TC')
+      .addItem('Importar Compras Masivas', 'importarComprasDesdeHoja')
+      .addToUi();
+}
+
+function importarComprasDesdeHoja() {
+  var ss = getSpreadsheet();
+  var sheet = ss.getSheetByName("Importador_Masivo");
+  
+  var showAlert = function(msg) {
+    try {
+      var ui = SpreadsheetApp.getUi();
+      ui.alert(msg);
+    } catch(e) {}
+  };
+  
+  if (!sheet) {
+    sheet = ss.insertSheet("Importador_Masivo");
+    sheet.appendRow(["Fecha (YYYY-MM-DD)", "Nombre Compra", "Monto Total", "Cuotas", "Meses Gracia", "Estado Importación"]);
+    var msg = "Se ha creado la pestaña 'Importador_Masivo' en el Google Sheets.\n\nPor favor, pega los datos desde tu Excel respetando las columnas, y luego vuelve a ejecutar la importación.";
+    showAlert(msg);
+    return { status: "creada", message: msg };
+  }
+  
+  var data = sheet.getDataRange().getValues();
+  if (data.length <= 1) {
+    var msg2 = "No hay datos para importar en la pestaña 'Importador_Masivo'.";
+    showAlert(msg2);
+    return { status: "vacia", message: msg2 };
+  }
+  
+  var procesados = 0;
+  for (var i = 1; i < data.length; i++) {
+    var estado = data[i][5];
+    if (estado === "OK") continue; // Ya fue procesado
+    
+    var fecha = data[i][0];
+    var nombre = data[i][1];
+    var monto = data[i][2];
+    var cuotas = data[i][3];
+    var gracia = data[i][4];
+    
+    if (!fecha || !nombre || !monto || !cuotas) continue;
+    
+    if (fecha instanceof Date) {
+      fecha = Utilities.formatDate(fecha, ss.getSpreadsheetTimeZone(), "yyyy-MM-dd");
+    }
+    
+    var datos = {
+      fecha: fecha,
+      nombre: nombre,
+      monto: parseFloat(monto),
+      cuotas: parseInt(cuotas) || 1,
+      gracia: parseInt(gracia) || 0,
+      tipo: "Crédito",
+      banco: "Genérico",
+      comprador: "Sin Asignar",
+      categoria: "General"
+    };
+    
+    registrarCompra(datos);
+    sheet.getRange(i + 1, 6).setValue("OK");
+    procesados++;
+  }
+  
+  var fMsg = "¡Éxito! Se han importado " + procesados + " compras correctamente.";
+  showAlert(fMsg + "\n\nYa puedes revisarlas en tu Dashboard.");
+  return { status: "ok", procesados: procesados, message: fMsg };
 }

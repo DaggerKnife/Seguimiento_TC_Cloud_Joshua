@@ -71,7 +71,10 @@
       <input type="hidden" id="edit-c-id">
       <div class="mb-2"><label class="block text-xs font-medium">Nombre</label><input type="text" id="edit-c-nombre" class="w-full border rounded p-1.5 text-sm bg-transparent"></div>
       <div class="mb-2"><label class="block text-xs font-medium">Fecha</label><input type="date" id="edit-c-fecha" class="w-full border rounded p-1.5 text-sm bg-transparent"></div>
-      <div class="mb-2"><label class="block text-xs font-medium">Monto Total</label><input type="number" id="edit-c-monto" class="w-full border rounded p-1.5 text-sm bg-transparent"></div>
+      <div class="grid grid-cols-2 gap-2 mb-2">
+        <div><label class="block text-xs font-medium">Monto Total</label><input type="number" id="edit-c-monto" class="w-full border rounded p-1.5 text-sm bg-transparent"></div>
+        <div><label class="block text-xs font-medium">Meses Gracia</label><input type="number" id="edit-c-gracia" class="w-full border rounded p-1.5 text-sm bg-transparent"></div>
+      </div>
       <div class="mb-2"><label class="block text-xs font-medium">Banco</label><select id="edit-c-banco" class="w-full border rounded p-1.5 text-sm bg-transparent"></select></div>
       <div class="mb-2"><label class="block text-xs font-medium">Comprador</label><select id="edit-c-comprador" class="w-full border rounded p-1.5 text-sm bg-transparent"></select></div>
       <div class="mb-4"><label class="block text-xs font-medium">Categoría</label><select id="edit-c-categoria" class="w-full border rounded p-1.5 text-sm bg-transparent"></select></div>
@@ -183,20 +186,8 @@
         <div class="ms-dropdown" id="drop-anio"></div>
       </div>
       <div class="relative ms-container" id="ms-mes" onclick="event.stopPropagation()">
-        <button type="button" class="ms-btn" onclick="toggleMs('ms-mes')"><span id="lbl-mes" class="truncate">Mes (Todos)</span> <i class="fa-solid fa-chevron-down text-xs"></i></button>
+        <button type="button" class="ms-btn" onclick="toggleMs('ms-mes')" style="width: 200px;"><span id="lbl-mes" class="truncate">Período (Todos)</span> <i class="fa-solid fa-chevron-down text-xs"></i></button>
         <div class="ms-dropdown" id="drop-mes">
-          <label class="ms-option"><input type="checkbox" value="01" onchange="triggerFilterUpdate()"> Enero (01)</label>
-          <label class="ms-option"><input type="checkbox" value="02" onchange="triggerFilterUpdate()"> Febrero (02)</label>
-          <label class="ms-option"><input type="checkbox" value="03" onchange="triggerFilterUpdate()"> Marzo (03)</label>
-          <label class="ms-option"><input type="checkbox" value="04" onchange="triggerFilterUpdate()"> Abril (04)</label>
-          <label class="ms-option"><input type="checkbox" value="05" onchange="triggerFilterUpdate()"> Mayo (05)</label>
-          <label class="ms-option"><input type="checkbox" value="06" onchange="triggerFilterUpdate()"> Junio (06)</label>
-          <label class="ms-option"><input type="checkbox" value="07" onchange="triggerFilterUpdate()"> Julio (07)</label>
-          <label class="ms-option"><input type="checkbox" value="08" onchange="triggerFilterUpdate()"> Agosto (08)</label>
-          <label class="ms-option"><input type="checkbox" value="09" onchange="triggerFilterUpdate()"> Septiembre (09)</label>
-          <label class="ms-option"><input type="checkbox" value="10" onchange="triggerFilterUpdate()"> Octubre (10)</label>
-          <label class="ms-option"><input type="checkbox" value="11" onchange="triggerFilterUpdate()"> Noviembre (11)</label>
-          <label class="ms-option"><input type="checkbox" value="12" onchange="triggerFilterUpdate()"> Diciembre (12)</label>
         </div>
       </div>
       <div class="relative ms-container" id="ms-estado" onclick="event.stopPropagation()">
@@ -317,6 +308,12 @@
            <div class="col-span-2 mt-2"><button type="button" onclick="submitCompra()" class="w-full bg-brand-500 text-white p-2 rounded shadow">Guardar Compra</button></div>
          </form>
        </div>
+      
+      <div class="glass-card p-6 max-w-2xl mx-auto mt-6">
+        <h2 class="text-xl font-bold mb-4"><i class="fa-solid fa-file-excel mr-2 text-emerald-600"></i>Importación Masiva (Excel)</h2>
+        <p class="text-sm mb-4 text-slate-600 dark:text-slate-400">Pega tus compras masivas desde tu Excel en la hoja <b>Importador_Masivo</b> de la base de datos de Google Sheets y luego haz clic en el botón de abajo. Si la hoja no existe, al hacer clic por primera vez se creará automáticamente.</p>
+        <button type="button" onclick="triggerImport()" class="w-full bg-slate-800 dark:bg-slate-700 hover:bg-slate-700 dark:hover:bg-slate-600 text-white p-2 rounded shadow font-medium transition-colors">Preparar Hoja / Ejecutar Importación</button>
+      </div>
     </section>
 
     <!-- Tab: Gestion Compras Master -->
@@ -373,6 +370,10 @@
     let charts = {};
     let m_activeTab = 'Banco';
     let currentResumenTab = 'resumen_gastos';
+    let isFirstLoad = true;
+    
+    const mNamesShort = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
+    const formatChartMonth = (p) => { if(!p) return ''; let y = p.substring(0,4); let m = parseInt(p.substring(5,7), 10); return `${mNamesShort[m-1]} ${y}`; };
 
     function toggleTheme() {
       document.documentElement.classList.toggle('dark');
@@ -485,8 +486,47 @@
       if(typeof google !== 'undefined') {
         google.script.run.withSuccessHandler(data => {
           rawData = data;
+          
+          let selAnio=[], selMes=[], selBan=[], selPer=[], selEst=[];
+          if (!isFirstLoad) {
+             selAnio = getSelectedMs('drop-anio');
+             selMes = getSelectedMs('drop-mes');
+             selBan = getSelectedMs('drop-banco');
+             selPer = getSelectedMs('drop-persona');
+             selEst = getSelectedMs('drop-estado');
+          }
+          
           populateSelects();
-          switchTab('resumen_gastos');
+          
+          if (isFirstLoad) {
+             let currentYear = new Date().getFullYear().toString();
+             // Si no hay datos en el año actual, usar el año más reciente con datos
+             const aniosList = [...new Set(rawData.cuotas.map(c => c['Fecha Vencimiento'] ? c['Fecha Vencimiento'].substring(0,4) : null))].filter(x=>x).sort().reverse();
+             if (aniosList.length > 0 && !aniosList.includes(currentYear)) {
+                 currentYear = aniosList[0];
+             }
+             
+             const anioCb = document.querySelector(`#drop-anio input[value="${currentYear}"]`);
+             if (anioCb) {
+                anioCb.checked = true;
+                updateMsLabel('drop-anio', 'lbl-anio', 'Año (Todos)');
+             }
+             isFirstLoad = false;
+          } else {
+             selAnio.forEach(v => { const cb = document.querySelector(`#drop-anio input[value="${v}"]`); if (cb) cb.checked = true; });
+             selMes.forEach(v => { const cb = document.querySelector(`#drop-mes input[value="${v}"]`); if (cb) cb.checked = true; });
+             selBan.forEach(v => { const cb = document.querySelector(`#drop-banco input[value="${v}"]`); if (cb) cb.checked = true; });
+             selPer.forEach(v => { const cb = document.querySelector(`#drop-persona input[value="${v}"]`); if (cb) cb.checked = true; });
+             selEst.forEach(v => { const cb = document.querySelector(`#drop-estado input[value="${v}"]`); if (cb) cb.checked = true; });
+             
+             updateMsLabel('drop-anio', 'lbl-anio', 'Año (Todos)');
+             updateMsLabel('drop-mes', 'lbl-mes', 'Período (Todos)');
+             updateMsLabel('drop-banco', 'lbl-banco', 'Banco (Todos)');
+             updateMsLabel('drop-persona', 'lbl-persona', 'Persona (Todas)');
+             updateMsLabel('drop-estado', 'lbl-estado', 'Estado (Todos)');
+          }
+          
+          switchTab(currentResumenTab);
           hideLoader();
         }).getAppData();
       }
@@ -496,12 +536,17 @@
       const bancos = [...new Set(rawData.cuotas.map(c => c.Banco))].filter(x=>x).sort();
       const personas = [...new Set(rawData.cuotas.map(c => c.Comprador))].filter(x=>x).sort();
       const anios = [...new Set(rawData.cuotas.map(c => c['Fecha Vencimiento'] ? c['Fecha Vencimiento'].substring(0,4) : null))].filter(x=>x).sort();
+      const periodosRaw = [...new Set(rawData.cuotas.map(c => c['Fecha Vencimiento'] ? c['Fecha Vencimiento'].substring(0,7) : null))].filter(x=>x).sort().reverse();
+      const mNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+      const formatPeriod = (p) => { let y = p.substring(0,4); let m = parseInt(p.substring(5,7), 10); return `${p} (${mNames[m-1]} ${y})`; };
+      
       const estados = [...new Set(rawData.diccionarios.filter(d=>d.tipo==='Estado' && d.habilitado==='Si').map(d=>d.valor))].sort();
       if(estados.length === 0) { estados.push('PAGADO'); estados.push('PENDIENTE'); }
       
-      const buildMs = (arr, fn, useIcon=false) => arr.map(o => `<label class="ms-option"><input type="checkbox" value="${o}" onchange="${fn}"> ${useIcon ? getBankIcon(o) : ''}${o}</label>`).join('');
+      const buildMs = (arr, fn, useIcon=false, fmtFn=null) => arr.map(o => `<label class="ms-option"><input type="checkbox" value="${o}" onchange="${fn}"> ${useIcon ? getBankIcon(o) : ''}${fmtFn ? fmtFn(o) : o}</label>`).join('');
       
       document.getElementById('drop-anio').innerHTML = buildMs(anios, "updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); triggerFilterUpdate()");
+      document.getElementById('drop-mes').innerHTML = buildMs(periodosRaw, "updateMsLabel('drop-mes','lbl-mes','Período (Todos)'); triggerFilterUpdate()", false, formatPeriod);
       document.getElementById('drop-banco').innerHTML = buildMs(bancos, "updateMsLabel('drop-banco','lbl-banco','Banco (Todos)'); triggerFilterUpdate()", true);
       document.getElementById('drop-persona').innerHTML = buildMs(personas, "updateMsLabel('drop-persona','lbl-persona','Persona (Todas)'); triggerFilterUpdate()");
       document.getElementById('drop-estado').innerHTML = buildMs(estados, "updateMsLabel('drop-estado','lbl-estado','Estado (Todos)'); triggerFilterUpdate()");
@@ -517,7 +562,7 @@
 
     function clearFilters() {
       document.querySelectorAll('.ms-dropdown input[type="checkbox"]').forEach(c => c.checked = false);
-      updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); updateMsLabel('drop-mes','lbl-mes','Mes (Todos)');
+      updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); updateMsLabel('drop-mes','lbl-mes','Período (Todos)');
       updateMsLabel('drop-estado','lbl-estado','Estado (Todos)'); updateMsLabel('drop-banco','lbl-banco','Banco (Todos)');
       updateMsLabel('drop-persona','lbl-persona','Persona (Todas)'); document.getElementById('f-desc').value = '';
       triggerFilterUpdate();
@@ -529,7 +574,7 @@
       const selPer = getSelectedMs('drop-persona'); const fDes = document.getElementById('f-desc').value.toLowerCase();
       
       return rawData.cuotas.filter(c => {
-        let v = c['Fecha Vencimiento'] || ''; let y = v.substring(0,4); let m = v.substring(5,7);
+        let v = c['Fecha Vencimiento'] || ''; let y = v.substring(0,4); let m = v.substring(0,7);
         if(selAnio.length > 0 && !selAnio.includes(y)) return false;
         if(selMes.length > 0 && !selMes.includes(m)) return false;
         if(selEst.length > 0 && !selEst.includes(c.Estado)) return false;
@@ -541,14 +586,18 @@
     }
 
     function getFilteredCompras() {
-      const selAnio = getSelectedMs('drop-anio'); const selMes = getSelectedMs('drop-mes');
-      const selBan = getSelectedMs('drop-banco'); const selPer = getSelectedMs('drop-persona'); 
+      const cuotasFiltradas = getFilteredCuotas();
+      const idsActivos = new Set(cuotasFiltradas.map(c => String(c['ID Compra']).replace(/\.0$/, '').trim()));
+      
+      const selBan = getSelectedMs('drop-banco'); 
+      const selPer = getSelectedMs('drop-persona'); 
       const fDes = document.getElementById('f-desc').value.toLowerCase();
       
       return rawData.compras.filter(c => {
-        let v = c.Fecha || ''; let y = v.substring(0,4); let m = v.substring(5,7);
-        if(selAnio.length > 0 && !selAnio.includes(y)) return false;
-        if(selMes.length > 0 && !selMes.includes(m)) return false;
+        let idStr = String(c['ID Compra']).replace(/\.0$/, '').trim();
+        // Filtrar basado en si la compra tiene cuotas en las fechas seleccionadas
+        if(!idsActivos.has(idStr)) return false;
+        
         if(selBan.length > 0 && !selBan.includes(c.Banco)) return false;
         if(selPer.length > 0 && !selPer.includes(c.Comprador)) return false;
         if(fDes && !(c.Nombre||'').toLowerCase().includes(fDes)) return false;
@@ -642,7 +691,7 @@
           `<div class="flex items-center gap-1 font-medium"><span class="w-3 h-3 rounded-full mr-1" style="background-color:${colorPallete[i%colorPallete.length]}"></span>${getBankIcon(b, true)}<span class="ml-1">${b}</span></div>`
         ).join('');
 
-        charts.c1l = new Chart(document.getElementById('c1-line').getContext('2d'), { type: 'line', data: { labels: sortedMonths, datasets: lineDatasets }, options: { plugins: {legend:{display:false}}, scales: { x: { grid: { display: false } } } } });
+        charts.c1l = new Chart(document.getElementById('c1-line').getContext('2d'), { type: 'line', data: { labels: sortedMonths.map(formatChartMonth), datasets: lineDatasets }, options: { plugins: {legend:{display:false}}, scales: { x: { grid: { display: false } } } } });
         
         let sortedPers = Object.keys(persMap).sort((a,b)=>persMap[b]-persMap[a]);
         charts.c1b = new Chart(document.getElementById('c1-bar').getContext('2d'), { type: 'bar', data: { labels: sortedPers, datasets: [{data: sortedPers.map(x=>persMap[x]), backgroundColor: colorPallete}] }, options: { indexAxis: 'y', plugins: {legend:{display:false}} } });
@@ -676,15 +725,15 @@
           data: sMonths.map(m=>monthStateMap[m][st] || 0),
           backgroundColor: getStateColor(st)
         }));
-        charts.c2b1 = new Chart(document.getElementById('c2-bar-estados').getContext('2d'), { type: 'bar', data: { labels: sMonths, datasets: stateDatasets }, options: { plugins:{legend:{position:'top'}, tooltip: { mode: 'index', intersect: false, callbacks: { footer: (items) => 'Total: ' + fmt(items.reduce((a,b)=>a+b.parsed.y, 0)) } }}, scales: { x: { stacked: true, grid: {display:false} }, y: { stacked: true } } } });
+        charts.c2b1 = new Chart(document.getElementById('c2-bar-estados').getContext('2d'), { type: 'bar', data: { labels: sMonths.map(formatChartMonth), datasets: stateDatasets }, options: { plugins:{legend:{position:'top'}, tooltip: { mode: 'index', intersect: false, callbacks: { footer: (items) => 'Total: ' + fmt(items.reduce((a,b)=>a+b.parsed.y, 0)) } }}, scales: { x: { stacked: true, grid: {display:false} }, y: { stacked: true } } } });
         
         let allPers = [...new Set(filtered.map(x=>x.Comprador))];
         let pDatasets = allPers.map((p,i) => ({ label: p, data: sMonths.map(m=> (monthPersMap[m] ? monthPersMap[m][p] || 0 : 0)), backgroundColor: colorPallete[i%colorPallete.length] }));
-        charts.c2b2 = new Chart(document.getElementById('c2-bar-personas').getContext('2d'), { type: 'bar', data: { labels: sMonths, datasets: pDatasets }, options: { plugins:{legend:{position:'right', labels:{boxWidth:10, font:{size:10}}}}, scales: { x: { stacked: true, grid: {display:false} }, y: { stacked: true } } } });
+        charts.c2b2 = new Chart(document.getElementById('c2-bar-personas').getContext('2d'), { type: 'bar', data: { labels: sMonths.map(formatChartMonth), datasets: pDatasets }, options: { plugins:{legend:{position:'right', labels:{boxWidth:10, font:{size:10}}}}, scales: { x: { stacked: true, grid: {display:false} }, y: { stacked: true } } } });
 
         let allCats = [...new Set(filtered.map(x=>x.Categoria))];
         let cDatasets = allCats.map((c,i) => ({ label: c, data: sMonths.map(m=> (monthCatMap[m] ? monthCatMap[m][c] || 0 : 0)), borderColor: colorPallete[i%colorPallete.length], tension: 0.1, borderWidth:1 }));
-        charts.c2l = new Chart(document.getElementById('c2-line-cat').getContext('2d'), { type: 'line', data: { labels: sMonths, datasets: cDatasets }, options: { plugins:{legend:{position:'right', labels:{boxWidth:10, font:{size:10}}}}, scales: { x: { grid: {display:false} } } } });
+        charts.c2l = new Chart(document.getElementById('c2-line-cat').getContext('2d'), { type: 'line', data: { labels: sMonths.map(formatChartMonth), datasets: cDatasets }, options: { plugins:{legend:{position:'right', labels:{boxWidth:10, font:{size:10}}}}, scales: { x: { grid: {display:false} } } } });
 
         document.getElementById('t2-ultimas').innerHTML = filtered.slice(0, 15).map(c => `<tr class="hover:bg-slate-100 dark:hover:bg-slate-800"><td class="py-1">${(c['Fecha Vencimiento']||'').substring(0,10)}</td><td class="truncate max-w-[100px]">${c['Nombre Transaccion']}</td><td>${c.Comprador}</td><td>${getBankIcon(c.Banco)}<span class="hidden md:inline">${c.Banco}</span></td><td class="${getStateTextClass(c.Estado)} font-medium">${c.Estado}</td><td class="font-medium">${fmt(c.Monto)}</td></tr>`).join('');
       
@@ -703,7 +752,7 @@
           <th class="p-2 border-r dark:border-slate-700">Descripción</th>
           <th class="p-2 border-r dark:border-slate-700">Cuota</th>
           <th class="p-2 border-r dark:border-slate-700">Cód. Compra</th>`;
-        months.forEach(m => { thead += `<th class="p-2 border-r dark:border-slate-700 text-right">${m}</th>`; });
+        months.forEach(m => { thead += `<th class="p-2 border-r dark:border-slate-700 text-right">${formatChartMonth(m)}</th>`; });
         thead += `<th class="p-2 text-right">Total</th></tr>`;
         document.getElementById('t3-pivot-head').innerHTML = thead;
 
@@ -970,6 +1019,7 @@
        document.getElementById('edit-c-nombre').value = c.Nombre;
        document.getElementById('edit-c-fecha').value = (c.Fecha||'').substring(0,10);
        document.getElementById('edit-c-monto').value = c['Monto Total'];
+       document.getElementById('edit-c-gracia').value = c['Meses Gracia'] || 0;
        
        let selB = document.getElementById('edit-c-banco');
        selB.innerHTML = rawData.diccionarios.filter(d=>d.tipo==='Banco').map(d=>`<option value="${d.valor}">${d.valor}</option>`).join('');
@@ -992,6 +1042,7 @@
          nombre: document.getElementById('edit-c-nombre').value, 
          fecha: document.getElementById('edit-c-fecha').value,
          monto: parseFloat(document.getElementById('edit-c-monto').value),
+         gracia: parseInt(document.getElementById('edit-c-gracia').value || 0, 10),
          banco: document.getElementById('edit-c-banco').value,
          comprador: document.getElementById('edit-c-comprador').value,
          categoria: document.getElementById('edit-c-categoria').value
@@ -1033,6 +1084,18 @@
       const d = { nombre: document.getElementById('c-nombre').value, monto: parseFloat(document.getElementById('c-monto').value), cuotas: parseInt(document.getElementById('c-cuotas').value), gracia: parseInt(document.getElementById('c-gracia').value), banco: document.getElementById('c-banco').value, comprador: document.getElementById('c-comprador').value, fecha: cFecha, ubicacion: 'Online', tipo: 'Crédito', categoria: 'General' };
       if(!d.nombre || !d.monto) return alert("Faltan datos");
       showLoader(); google.script.run.withSuccessHandler(res => { initData(); switchTab('resumen_gastos'); showToast("Registrado"); document.getElementById('form-compra').reset(); document.getElementById('c-fecha').value = new Date().toISOString().split('T')[0]; }).registrarCompra(d);
+    }
+    
+    function triggerImport() {
+      showLoader();
+      google.script.run.withSuccessHandler(res => {
+         hideLoader();
+         if (res && res.message) alert(res.message);
+         if (res && res.status === 'ok') {
+            initData(); // Refrescar los datos si hubo importación
+            switchTab('gestion_compras');
+         }
+      }).importarComprasDesdeHoja();
     }
 
     function openLoginModal() { document.getElementById('login-modal').style.display = 'flex'; document.getElementById('login-user').value=''; document.getElementById('login-pass').value=''; }
