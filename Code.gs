@@ -9,7 +9,11 @@ function ensureSheetsExist(ss) {
   var comprasSheet = ss.getSheetByName("Compras");
   if (!comprasSheet) {
     comprasSheet = ss.insertSheet("Compras");
-    comprasSheet.appendRow(["ID Compra", "Fecha", "Ubicacion", "Nombre", "Monto Total", "Cuotas Totales", "Monto Cuota", "Tipo", "Banco", "Comprador", "Meses Gracia", "Categoria", "Fecha Registro"]);
+    comprasSheet.appendRow(["ID Compra", "Fecha", "Ubicacion", "Nombre", "Monto Total", "Cuotas Totales", "Monto Cuota", "Tipo", "Banco", "Comprador", "Meses Gracia", "Categoria", "Fecha Registro", "Sub Categoria"]);
+  } else {
+    if (comprasSheet.getLastColumn() <= 13) {
+      comprasSheet.getRange(1, 14).setValue("Sub Categoria");
+    }
   }
   var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
   if (!cuotasSheet) {
@@ -82,6 +86,12 @@ function getCompras() {
   if(!sheet) return [];
   var data = sheet.getDataRange().getValues();
   if (data.length <= 1) return [];
+  
+  var dictData = getDiccionarios();
+  var dictMap = {};
+  for(var d=0; d<dictData.length; d++) dictMap[dictData[d].id] = dictData[d].valor;
+  var resolveId = function(val) { return dictMap[val] || val; };
+
   var headers = data[0].map(function(h) { return String(h).trim(); });
   var results = [];
   for(var i=1; i<data.length; i++) {
@@ -91,6 +101,11 @@ function getCompras() {
     for(var j=0; j<headers.length; j++) {
       var val = row[j];
       if (val instanceof Date) val = Utilities.formatDate(val, ss.getSpreadsheetTimeZone(), "yyyy-MM-dd");
+      
+      // Resolver IDs para Banco, Comprador, Categoria, Sub Categoria
+      if (headers[j] === 'Banco' || headers[j] === 'Comprador' || headers[j] === 'Categoria' || headers[j] === 'Sub Categoria') {
+         val = resolveId(val);
+      }
       obj[headers[j]] = val;
     }
     results.push(obj);
@@ -104,6 +119,11 @@ function getCuotas() {
   var comprasSheet = ss.getSheetByName("Compras");
   if(!cuotasSheet || !comprasSheet) return [];
   
+  var dictData = getDiccionarios();
+  var dictMap = {};
+  for(var d=0; d<dictData.length; d++) dictMap[dictData[d].id] = dictData[d].valor;
+  var resolveId = function(val) { return dictMap[val] || val; };
+  
   var cuotasData = cuotasSheet.getDataRange().getValues();
   var comprasData = comprasSheet.getDataRange().getValues();
   if (cuotasData.length <= 1) return [];
@@ -111,8 +131,14 @@ function getCuotas() {
   var comprasMap = {};
   for (var i = 1; i < comprasData.length; i++) {
     var idCStr = String(comprasData[i][0]).replace(/\.0$/, '').trim();
-    // 3=Nombre, 8=Banco, 9=Comprador, 11=Categoria
-    comprasMap[idCStr] = { nombre: comprasData[i][3], banco: comprasData[i][8], comprador: comprasData[i][9], categoria: comprasData[i][11] };
+    // 3=Nombre, 8=Banco, 9=Comprador, 11=Categoria, 13=Sub Categoria
+    comprasMap[idCStr] = { 
+       nombre: comprasData[i][3], 
+       banco: resolveId(comprasData[i][8]), 
+       comprador: resolveId(comprasData[i][9]), 
+       categoria: resolveId(comprasData[i][11]),
+       subcategoria: resolveId(comprasData[i][13])
+    };
   }
   
   var headers = cuotasData[0].map(function(h) { return String(h).trim(); });
@@ -135,12 +161,17 @@ function getCuotas() {
       obj['Comprador'] = compra.comprador;
       obj['Banco'] = compra.banco;
       obj['Categoria'] = compra.categoria;
+      obj['Sub Categoria'] = compra.subcategoria;
     } else {
       obj['Nombre Transaccion'] = 'Desconocida';
       obj['Comprador'] = 'Sin asignar';
       obj['Banco'] = 'Sin asignar';
       obj['Categoria'] = 'General';
+      obj['Sub Categoria'] = '';
     }
+    
+    // Resolver ID de Estado si fuera necesario (opcional)
+    obj['Estado'] = resolveId(obj['Estado']);
     results.push(obj);
   }
   return results;
@@ -165,7 +196,7 @@ function registrarCompra(datos) {
   comprasSheet.appendRow([
     compraId, datos.fecha, datos.ubicacion, datos.nombre, datos.monto, 
     datos.cuotas, montoCuota, datos.tipo, datos.banco, datos.comprador, 
-    datos.gracia, datos.categoria, fechaReg
+    datos.gracia, datos.categoria, fechaReg, datos.subcategoria || ""
   ]);
   
   var baseDate = new Date(datos.fecha);
@@ -182,6 +213,42 @@ function registrarCompra(datos) {
     cuotasSheet.getRange(cuotasSheet.getLastRow() + 1, 1, cuotasToInsert.length, cuotasToInsert[0].length).setValues(cuotasToInsert);
   }
   return "Compra guardada";
+}
+
+function registrarCompraMultiple(comprasArray) {
+  var ss = getSpreadsheet();
+  var comprasSheet = ss.getSheetByName("Compras");
+  var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
+  var fechaReg = new Date().toISOString();
+  
+  var comprasToInsert = [];
+  var cuotasToInsert = [];
+  
+  for(var c=0; c<comprasArray.length; c++) {
+    var datos = comprasArray[c];
+    var compraId = Utilities.getUuid();
+    var cuotaId = Utilities.getUuid();
+    
+    comprasToInsert.push([
+      compraId, datos.fecha, datos.ubicacion, datos.nombre, datos.monto, 
+      1, datos.monto, datos.tipo, datos.banco, datos.comprador, 
+      datos.gracia, datos.categoria, fechaReg, datos.subcategoria || ""
+    ]);
+    
+    var baseDate = new Date(datos.fecha);
+    var fechaVencimiento = new Date(baseDate.getTime());
+    fechaVencimiento.setMonth(fechaVencimiento.getMonth() + parseInt(datos.gracia));
+    
+    cuotasToInsert.push([
+      cuotaId, compraId, 1, datos.monto, fechaVencimiento.toISOString().split('T')[0], 'PENDIENTE', ''
+    ]);
+  }
+  
+  if (comprasToInsert.length > 0) {
+    comprasSheet.getRange(comprasSheet.getLastRow() + 1, 1, comprasToInsert.length, comprasToInsert[0].length).setValues(comprasToInsert);
+    cuotasSheet.getRange(cuotasSheet.getLastRow() + 1, 1, cuotasToInsert.length, cuotasToInsert[0].length).setValues(cuotasToInsert);
+  }
+  return "Compras múltiples guardadas";
 }
 
 function updateCuotaStatus(cuotaId, newStatus) {
@@ -242,6 +309,7 @@ function updateCompra(compraId, datos) {
       if (datos.comprador !== undefined) sheet.getRange(rowIdx, 10).setValue(datos.comprador);
       if (datos.gracia !== undefined) sheet.getRange(rowIdx, 11).setValue(datos.gracia);
       if (datos.categoria !== undefined) sheet.getRange(rowIdx, 12).setValue(datos.categoria);
+      if (datos.subcategoria !== undefined && sheet.getLastColumn() >= 14) sheet.getRange(rowIdx, 14).setValue(datos.subcategoria);
       
       if (numCuotas === 1) numCuotas = parseInt(data[i][5]) || 1;
       break;
@@ -373,4 +441,52 @@ function importarComprasDesdeHoja() {
   var fMsg = "¡Éxito! Se han importado " + procesados + " compras correctamente.";
   showAlert(fMsg + "\n\nYa puedes revisarlas en tu Dashboard.");
   return { status: "ok", procesados: procesados, message: fMsg };
+}
+
+function migrarALlavesForaneas() {
+  var ss = getSpreadsheet();
+  var comprasSheet = ss.getSheetByName("Compras");
+  var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
+  
+  var dicts = getDiccionarios();
+  var valToId = {};
+  for (var i = 0; i < dicts.length; i++) {
+    valToId[String(dicts[i].valor).toLowerCase().trim()] = dicts[i].id;
+  }
+  
+  var findOrAddId = function(val, tipo) {
+    if(!val) return "";
+    var vClean = String(val).toLowerCase().trim();
+    if(valToId[vClean]) return valToId[vClean];
+    // If not found, create it
+    var newId = Utilities.getUuid();
+    var dictSheet = ss.getSheetByName("Diccionarios");
+    dictSheet.appendRow([newId, tipo, val, "Si", ""]);
+    valToId[vClean] = newId;
+    return newId;
+  };
+
+  var cData = comprasSheet.getDataRange().getValues();
+  for (var i = 1; i < cData.length; i++) {
+     // 8=Banco, 9=Comprador, 11=Categoria, 13=Sub Categoria (si existe)
+     var banco = cData[i][8];
+     var comprador = cData[i][9];
+     var categoria = cData[i][11];
+     var subcategoria = cData[i][13] || "";
+     
+     if (banco && !String(banco).match(/^[0-9a-f]{8}-/i)) comprasSheet.getRange(i+1, 9).setValue(findOrAddId(banco, "Banco"));
+     if (comprador && !String(comprador).match(/^[0-9a-f]{8}-/i)) comprasSheet.getRange(i+1, 10).setValue(findOrAddId(comprador, "Persona"));
+     if (categoria && !String(categoria).match(/^[0-9a-f]{8}-/i)) comprasSheet.getRange(i+1, 12).setValue(findOrAddId(categoria, "Categoria"));
+     if (subcategoria && !String(subcategoria).match(/^[0-9a-f]{8}-/i)) comprasSheet.getRange(i+1, 14).setValue(findOrAddId(subcategoria, "Sub Categoria Hogar"));
+  }
+  
+  var qData = cuotasSheet.getDataRange().getValues();
+  for (var j = 1; j < qData.length; j++) {
+     var estado = qData[j][5];
+     if (estado && !String(estado).match(/^[0-9a-f]{8}-/i)) {
+       // Opcional: Migrar estado a llave foranea, pero 'PAGADO' o 'PENDIENTE' es mejor dejarlo estático por simplicidad si se prefiere.
+       // cuotasSheet.getRange(j+1, 6).setValue(findOrAddId(estado, "Estado"));
+     }
+  }
+  return "Migración completada";
 }
