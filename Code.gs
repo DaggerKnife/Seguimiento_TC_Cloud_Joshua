@@ -134,6 +134,7 @@ function getCuotas() {
     // 3=Nombre, 8=Banco, 9=Comprador, 11=Categoria, 13=Sub Categoria
     comprasMap[idCStr] = { 
        nombre: comprasData[i][3], 
+       cuotas_totales: comprasData[i][5],
        banco: resolveId(comprasData[i][8]), 
        comprador: resolveId(comprasData[i][9]), 
        categoria: resolveId(comprasData[i][11]),
@@ -162,12 +163,14 @@ function getCuotas() {
       obj['Banco'] = compra.banco;
       obj['Categoria'] = compra.categoria;
       obj['Sub Categoria'] = compra.subcategoria;
+      obj['Cuotas Totales'] = compra.cuotas_totales;
     } else {
       obj['Nombre Transaccion'] = 'Desconocida';
       obj['Comprador'] = 'Sin asignar';
       obj['Banco'] = 'Sin asignar';
       obj['Categoria'] = 'General';
       obj['Sub Categoria'] = '';
+      obj['Cuotas Totales'] = 1;
     }
     
     // Resolver ID de Estado si fuera necesario (opcional)
@@ -391,7 +394,7 @@ function importarComprasDesdeHoja() {
   
   if (!sheet) {
     sheet = ss.insertSheet("Importador_Masivo");
-    sheet.appendRow(["Fecha (YYYY-MM-DD)", "Nombre Compra", "Monto Total", "Cuotas", "Meses Gracia", "Estado Importación"]);
+    sheet.appendRow(["Fecha (YYYY-MM-DD)", "Ubicacion", "Nombre Compra", "Monto Total", "Cuotas", "Tipo", "Banco", "Comprador", "Meses Gracia", "Categoria", "Sub Categoria", "Estado Importación"]);
     var msg = "Se ha creado la pestaña 'Importador_Masivo' en el Google Sheets.\n\nPor favor, pega los datos desde tu Excel respetando las columnas, y luego vuelve a ejecutar la importación.";
     showAlert(msg);
     return { status: "creada", message: msg };
@@ -406,14 +409,20 @@ function importarComprasDesdeHoja() {
   
   var procesados = 0;
   for (var i = 1; i < data.length; i++) {
-    var estado = data[i][5];
+    var estado = data[i][11];
     if (estado === "OK") continue; // Ya fue procesado
     
     var fecha = data[i][0];
-    var nombre = data[i][1];
-    var monto = data[i][2];
-    var cuotas = data[i][3];
-    var gracia = data[i][4];
+    var ubicacion = data[i][1];
+    var nombre = data[i][2];
+    var monto = data[i][3];
+    var cuotas = data[i][4];
+    var tipo = data[i][5];
+    var banco = data[i][6];
+    var comprador = data[i][7];
+    var gracia = data[i][8];
+    var categoria = data[i][9];
+    var subcategoria = data[i][10];
     
     if (!fecha || !nombre || !monto || !cuotas) continue;
     
@@ -423,18 +432,20 @@ function importarComprasDesdeHoja() {
     
     var datos = {
       fecha: fecha,
+      ubicacion: ubicacion || "No especificada",
       nombre: nombre,
       monto: parseFloat(monto),
       cuotas: parseInt(cuotas) || 1,
+      tipo: tipo || "Crédito",
+      banco: banco || "Genérico",
+      comprador: comprador || "Sin Asignar",
       gracia: parseInt(gracia) || 0,
-      tipo: "Crédito",
-      banco: "Genérico",
-      comprador: "Sin Asignar",
-      categoria: "General"
+      categoria: categoria || "General",
+      subcategoria: subcategoria || ""
     };
     
     registrarCompra(datos);
-    sheet.getRange(i + 1, 6).setValue("OK");
+    sheet.getRange(i + 1, 12).setValue("OK");
     procesados++;
   }
   
