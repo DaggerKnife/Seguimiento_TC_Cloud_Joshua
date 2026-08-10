@@ -9,6 +9,7 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   
   <script>
     tailwind.config = {
@@ -303,9 +304,12 @@
     <!-- Tab 3: Resumen Transacciones (Looker 3) -->
     <section id="tab-resumen_trans" class="hidden animate-fade-in section-resumen">
        <div class="glass-card p-4 mb-4">
-         <h3 class="font-bold text-sm mb-2">Tabla de Transacciones (Cascada)</h3>
+         <div class="flex justify-between items-center mb-2">
+           <h3 class="font-bold text-sm">Tabla de Transacciones (Cascada)</h3>
+           <button onclick="exportToExcel()" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded shadow text-[11px] transition-colors"><i class="fa-solid fa-file-excel mr-1"></i> Excel</button>
+         </div>
          <div class="overflow-auto max-h-[600px]">
-           <table class="w-full text-left text-[11px] border-collapse whitespace-nowrap">
+           <table id="t3-table" class="w-full text-left text-[11px] border-collapse whitespace-nowrap">
              <thead id="t3-pivot-head" class="bg-slate-100 dark:bg-slate-800 sticky top-0 border-b dark:border-slate-700 z-10 shadow-sm">
              </thead>
              <tbody id="t3-pivot" class="divide-y dark:divide-slate-700"></tbody>
@@ -560,23 +564,30 @@
                 anioCb.checked = true;
                 updateMsLabel('drop-anio', 'lbl-anio', 'Año (Todos)');
              }
+             
+             document.querySelectorAll('#drop-estado input').forEach(cb => {
+                 const v = cb.value.toLowerCase();
+                 if (v !== 'anulado' && v !== 'cancelado') {
+                     cb.checked = true;
+                 }
+             });
+             updateMsLabel('drop-estado', 'lbl-estado', 'Estado (Todos)');
+
+             updateDependentDropdowns('all');
              isFirstLoad = false;
           } else {
              selAnio.forEach(v => { const cb = document.querySelector(`#drop-anio input[value="${v}"]`); if (cb) cb.checked = true; });
+             selEst.forEach(v => { const cb = document.querySelector(`#drop-estado input[value="${v}"]`); if (cb) cb.checked = true; });
              selMes.forEach(v => { const cb = document.querySelector(`#drop-mes input[value="${v}"]`); if (cb) cb.checked = true; });
              selBan.forEach(v => { const cb = document.querySelector(`#drop-banco input[value="${v}"]`); if (cb) cb.checked = true; });
              selPer.forEach(v => { const cb = document.querySelector(`#drop-persona input[value="${v}"]`); if (cb) cb.checked = true; });
-             selEst.forEach(v => { const cb = document.querySelector(`#drop-estado input[value="${v}"]`); if (cb) cb.checked = true; });
              selCat.forEach(v => { const cb = document.querySelector(`#drop-categoria input[value="${v}"]`); if (cb) cb.checked = true; });
              selSubCat.forEach(v => { const cb = document.querySelector(`#drop-subcategoria input[value="${v}"]`); if (cb) cb.checked = true; });
              
              updateMsLabel('drop-anio', 'lbl-anio', 'Año (Todos)');
-             updateMsLabel('drop-mes', 'lbl-mes', 'Período (Todos)');
-             updateMsLabel('drop-banco', 'lbl-banco', 'Banco (Todos)');
-             updateMsLabel('drop-persona', 'lbl-persona', 'Persona (Todas)');
              updateMsLabel('drop-estado', 'lbl-estado', 'Estado (Todos)');
-             updateMsLabel('drop-categoria', 'lbl-categoria', 'Categoría (Todas)');
-             updateMsLabel('drop-subcategoria', 'lbl-subcategoria', 'Sub Cat. (Todas)');
+             
+             updateDependentDropdowns('all');
           }
           
           switchTab(currentResumenTab);
@@ -599,8 +610,8 @@
       
       const buildMs = (arr, fn, useIcon=false, fmtFn=null) => arr.map(o => `<label class="ms-option"><input type="checkbox" value="${o}" onchange="${fn}"> ${useIcon ? getBankIcon(o) : ''}${fmtFn ? fmtFn(o) : o}</label>`).join('');
       
-      document.getElementById('drop-anio').innerHTML = buildMs(anios, "updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); updateMonthDropdown(); triggerFilterUpdate()");
-      document.getElementById('drop-mes').innerHTML = buildMs(periodosRaw, "updateMsLabel('drop-mes','lbl-mes','Período (Todos)'); triggerFilterUpdate()", false, formatPeriod);
+      document.getElementById('drop-anio').innerHTML = buildMs(anios, "updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); updateDependentDropdowns('anio'); triggerFilterUpdate()");
+      document.getElementById('drop-mes').innerHTML = buildMs(periodosRaw, "updateMsLabel('drop-mes','lbl-mes','Período (Todos)'); updateDependentDropdowns('mes'); triggerFilterUpdate()", false, formatPeriod);
       document.getElementById('drop-banco').innerHTML = buildMs(bancos, "updateMsLabel('drop-banco','lbl-banco','Banco (Todos)'); triggerFilterUpdate()", true);
       document.getElementById('drop-persona').innerHTML = buildMs(personas, "updateMsLabel('drop-persona','lbl-persona','Persona (Todas)'); triggerFilterUpdate()");
       document.getElementById('drop-estado').innerHTML = buildMs(estados, "updateMsLabel('drop-estado','lbl-estado','Estado (Todos)'); triggerFilterUpdate()");
@@ -634,33 +645,78 @@
       const anioCb = document.querySelector(`#drop-anio input[value="${currentYear}"]`);
       if (anioCb) anioCb.checked = true;
 
-      updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); updateMsLabel('drop-mes','lbl-mes','Período (Todos)');
-      updateMsLabel('drop-estado','lbl-estado','Estado (Todos)'); updateMsLabel('drop-banco','lbl-banco','Banco (Todos)');
-      updateMsLabel('drop-persona','lbl-persona','Persona (Todas)'); 
-      updateMsLabel('drop-categoria','lbl-categoria','Categoría (Todas)');
-      updateMsLabel('drop-subcategoria','lbl-subcategoria','Sub Cat. (Todas)');
+      document.querySelectorAll('#drop-estado input').forEach(cb => {
+          const v = cb.value.toLowerCase();
+          if (v !== 'anulado' && v !== 'cancelado') {
+              cb.checked = true;
+          }
+      });
+
+      updateMsLabel('drop-anio','lbl-anio','Año (Todos)'); 
+      updateMsLabel('drop-estado','lbl-estado','Estado (Todos)');
+      document.getElementById('f-desc').value = '';
+      
+      updateDependentDropdowns('all');
       document.getElementById('f-desc').value = '';
       
       triggerFilterUpdate();
     }
 
-    function updateMonthDropdown() {
+    function updateDependentDropdowns(caller) {
       const selAnio = getSelectedMs('drop-anio');
-      let periodosRaw = [...new Set(rawData.cuotas.map(c => c['Fecha Vencimiento'] ? c['Fecha Vencimiento'].substring(0,7) : null))].filter(x=>x).sort().reverse();
-      if (selAnio.length > 0) {
-        periodosRaw = periodosRaw.filter(p => selAnio.includes(p.substring(0,4)));
-      }
+      const selMes = getSelectedMs('drop-mes');
+      const selBan = getSelectedMs('drop-banco');
+      const selPer = getSelectedMs('drop-persona');
+      const selCat = getSelectedMs('drop-categoria');
+      const selSubCat = getSelectedMs('drop-subcategoria');
+
       const mNames = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
       const formatPeriod = (p) => { let y = p.substring(0,4); let m = parseInt(p.substring(5,7), 10); return `${p} (${mNames[m-1]} ${y})`; };
       const buildMs = (arr, fn, useIcon=false, fmtFn=null) => arr.map(o => `<label class="ms-option"><input type="checkbox" value="${o}" onchange="${fn}"> ${useIcon ? getBankIcon(o) : ''}${fmtFn ? fmtFn(o) : o}</label>`).join('');
       
-      const selMes = getSelectedMs('drop-mes');
-      document.getElementById('drop-mes').innerHTML = buildMs(periodosRaw, "updateMsLabel('drop-mes','lbl-mes','Período (Todos)'); triggerFilterUpdate()", false, formatPeriod);
-      selMes.forEach(v => {
-        const cb = document.querySelector(`#drop-mes input[value="${v}"]`);
-        if (cb) cb.checked = true;
-      });
-      updateMsLabel('drop-mes','lbl-mes','Período (Todos)');
+      if (caller === 'anio' || caller === 'all') {
+        let periodosRaw = [...new Set(rawData.cuotas.map(c => c['Fecha Vencimiento'] ? c['Fecha Vencimiento'].substring(0,7) : null))].filter(x=>x).sort().reverse();
+        if (selAnio.length > 0) {
+          periodosRaw = periodosRaw.filter(p => selAnio.includes(p.substring(0,4)));
+        }
+        document.getElementById('drop-mes').innerHTML = buildMs(periodosRaw, "updateMsLabel('drop-mes','lbl-mes','Período (Todos)'); updateDependentDropdowns('mes'); triggerFilterUpdate()", false, formatPeriod);
+        
+        selMes.forEach(v => {
+          const cb = document.querySelector(`#drop-mes input[value="${v}"]`);
+          if (cb) cb.checked = true;
+        });
+        updateMsLabel('drop-mes','lbl-mes','Período (Todos)');
+      }
+
+      if (caller === 'anio' || caller === 'mes' || caller === 'all') {
+        const currentSelMes = getSelectedMs('drop-mes');
+        const filteredCuotas = rawData.cuotas.filter(c => {
+          let v = c['Fecha Vencimiento'] || ''; let y = v.substring(0,4); let m = v.substring(0,7);
+          if (selAnio.length > 0 && !selAnio.includes(y)) return false;
+          if (currentSelMes.length > 0 && !currentSelMes.includes(m)) return false;
+          return true;
+        });
+
+        const bancos = [...new Set(filteredCuotas.map(c => c.Banco))].filter(x=>x).sort((a,b) => String(a).localeCompare(String(b)));
+        const personas = [...new Set(filteredCuotas.map(c => c.Comprador))].filter(x=>x).sort((a,b) => String(a).localeCompare(String(b)));
+        const categorias = [...new Set(filteredCuotas.map(c => c.Categoria))].filter(x=>x).sort((a,b) => String(a).localeCompare(String(b)));
+        const subcategorias = [...new Set(filteredCuotas.map(c => c['Sub Categoria']))].filter(x=>x).sort((a,b) => String(a).localeCompare(String(b)));
+
+        document.getElementById('drop-banco').innerHTML = buildMs(bancos, "updateMsLabel('drop-banco','lbl-banco','Banco (Todos)'); triggerFilterUpdate()", true);
+        document.getElementById('drop-persona').innerHTML = buildMs(personas, "updateMsLabel('drop-persona','lbl-persona','Persona (Todas)'); triggerFilterUpdate()");
+        document.getElementById('drop-categoria').innerHTML = buildMs(categorias, "updateMsLabel('drop-categoria','lbl-categoria','Categoría (Todas)'); triggerFilterUpdate()");
+        document.getElementById('drop-subcategoria').innerHTML = buildMs(subcategorias, "updateMsLabel('drop-subcategoria','lbl-subcategoria','Sub Cat. (Todas)'); triggerFilterUpdate()");
+
+        selBan.forEach(v => { const cb = document.querySelector(`#drop-banco input[value="${v}"]`); if (cb) cb.checked = true; });
+        selPer.forEach(v => { const cb = document.querySelector(`#drop-persona input[value="${v}"]`); if (cb) cb.checked = true; });
+        selCat.forEach(v => { const cb = document.querySelector(`#drop-categoria input[value="${v}"]`); if (cb) cb.checked = true; });
+        selSubCat.forEach(v => { const cb = document.querySelector(`#drop-subcategoria input[value="${v}"]`); if (cb) cb.checked = true; });
+
+        updateMsLabel('drop-banco','lbl-banco','Banco (Todos)');
+        updateMsLabel('drop-persona','lbl-persona','Persona (Todas)');
+        updateMsLabel('drop-categoria','lbl-categoria','Categoría (Todas)');
+        updateMsLabel('drop-subcategoria','lbl-subcategoria','Sub Cat. (Todas)');
+      }
     }
 
     function getFilteredCuotas() {
@@ -1423,6 +1479,33 @@
       } else {
         alert("Credenciales incorrectas");
       }
+    }
+
+    function exportToExcel() {
+      if (typeof XLSX === 'undefined') {
+        alert("La librería para Excel no está cargada correctamente.");
+        return;
+      }
+      
+      const wb = XLSX.utils.book_new();
+      
+      const table = document.getElementById('t3-table');
+      if (table) {
+        const wsPivot = XLSX.utils.table_to_sheet(table);
+        XLSX.utils.book_append_sheet(wb, wsPivot, "Tabla Dinámica");
+      }
+      
+      const filteredCuotas = getFilteredCuotas();
+      if (filteredCuotas && filteredCuotas.length > 0) {
+        const wsRaw = XLSX.utils.json_to_sheet(filteredCuotas);
+        XLSX.utils.book_append_sheet(wb, wsRaw, "Base de Datos");
+      } else {
+        const wsEmpty = XLSX.utils.json_to_sheet([{ Mensaje: "Sin datos para los filtros actuales" }]);
+        XLSX.utils.book_append_sheet(wb, wsEmpty, "Base de Datos");
+      }
+      
+      const fileName = `Transacciones_${new Date().toISOString().split('T')[0]}.xlsx`;
+      XLSX.writeFile(wb, fileName);
     }
 
     window.onload = () => {
