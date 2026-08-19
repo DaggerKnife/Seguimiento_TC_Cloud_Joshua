@@ -291,6 +291,31 @@ function deleteCompra(compraId) {
   return "Compra y cuotas eliminadas";
 }
 
+function deleteComprasMasivas(idsArray) {
+  if (!idsArray || idsArray.length === 0) return "No hay compras seleccionadas.";
+  var ss = getSpreadsheet();
+  var comprasSheet = ss.getSheetByName("Compras");
+  var cuotasSheet = ss.getSheetByName("Cuotas_Pagos");
+  
+  var idsSet = {};
+  for(var j=0; j<idsArray.length; j++) idsSet[String(idsArray[j]).trim()] = true;
+  
+  var cData = comprasSheet.getDataRange().getValues();
+  for(var i = cData.length - 1; i >= 1; i--) {
+    if(idsSet[String(cData[i][0]).replace(/\.0$/, '').trim()]) {
+      comprasSheet.deleteRow(i + 1);
+    }
+  }
+  
+  var qData = cuotasSheet.getDataRange().getValues();
+  for(var i = qData.length - 1; i >= 1; i--) {
+    if(idsSet[String(qData[i][1]).replace(/\.0$/, '').trim()]) {
+      cuotasSheet.deleteRow(i + 1);
+    }
+  }
+  return "Se eliminaron " + idsArray.length + " compras y sus cuotas asociadas.";
+}
+
 function updateCompra(compraId, datos) {
   var ss = getSpreadsheet();
   var sheet = ss.getSheetByName("Compras");
@@ -383,15 +408,20 @@ function onOpen() {
 }
 
 function importarComprasDesdeHoja() {
-  var ss = getSpreadsheet();
-  var sheet = ss.getSheetByName("Importador_Masivo");
-  
-  var showAlert = function(msg) {
-    try {
-      var ui = SpreadsheetApp.getUi();
-      ui.alert(msg);
-    } catch(e) {}
-  };
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return { status: "error", message: "Una importación ya está en curso. Por favor, espera." };
+  }
+  try {
+    var ss = getSpreadsheet();
+    var sheet = ss.getSheetByName("Importador_Masivo");
+    
+    var showAlert = function(msg) {
+      try {
+        var ui = SpreadsheetApp.getUi();
+        ui.alert(msg);
+      } catch(e) {}
+    };
   
   if (!sheet) {
     sheet = ss.insertSheet("Importador_Masivo");
@@ -515,9 +545,12 @@ function importarComprasDesdeHoja() {
   }
   
   
-  var fMsg = "¡Éxito! Se han importado " + procesados + " compras correctamente.";
-  showAlert(fMsg + "\n\nYa puedes revisarlas en tu Dashboard.");
-  return { status: "ok", procesados: procesados, message: fMsg };
+    var fMsg = "¡Éxito! Se han importado " + procesados + " compras correctamente.";
+    showAlert(fMsg + "\n\nYa puedes revisarlas en tu Dashboard.");
+    return { status: "ok", procesados: procesados, message: fMsg };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function migrarALlavesForaneas() {

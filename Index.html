@@ -10,6 +10,9 @@
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+  <script src="https://npmcdn.com/flatpickr/dist/l10n/es.js"></script>
   
   <script>
     tailwind.config = {
@@ -105,6 +108,22 @@
     </div>
   </div>
 
+  <!-- Modal Eliminación Masiva Password -->
+  <div id="del-masivo-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[999] hidden flex-col items-center justify-center p-4">
+    <div class="glass-card w-full max-w-sm p-6 animate-fade-in border-t-4 border-red-500">
+      <h3 class="text-xl font-bold mb-4 text-red-600">Confirmar Eliminación</h3>
+      <p class="text-sm mb-4">Se eliminarán las compras seleccionadas y todas sus cuotas asociadas. Esta acción no se puede deshacer. Por favor ingresa la contraseña administrativa para continuar.</p>
+      <div class="mb-4">
+        <label class="block text-sm font-medium mb-1">Contraseña</label>
+        <input type="password" id="del-masivo-pass" class="w-full border dark:border-slate-700 rounded p-2 bg-transparent text-sm">
+      </div>
+      <div class="flex justify-end gap-2">
+        <button onclick="document.getElementById('del-masivo-modal').style.display='none';" class="px-4 py-2 text-sm text-slate-500 hover:text-slate-700 dark:hover:text-slate-300">Cancelar</button>
+        <button onclick="confirmarEliminacionMasiva()" class="px-4 py-2 text-sm bg-red-600 text-white rounded hover:bg-red-700">Eliminar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal para Acceso -->
   <div id="login-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[999] hidden flex-col items-center justify-center p-4">
     <div class="glass-card w-full max-w-sm p-6 animate-fade-in">
@@ -158,6 +177,9 @@
         </button>
         <button onclick="switchTab('gestion_compras')" id="nav-gestion_compras" class="nav-item flex items-center gap-3 px-6 py-2.5 text-sm font-medium w-full text-left hover:bg-slate-50 dark:hover:bg-slate-700/50">
           <i class="fa-solid fa-boxes w-5"></i> Matriz Compras
+        </button>
+        <button onclick="switchTab('eliminacion_masiva')" id="nav-eliminacion_masiva" class="nav-item flex items-center gap-3 px-6 py-2.5 text-sm font-medium w-full text-left hover:bg-slate-50 dark:hover:bg-slate-700/50">
+          <i class="fa-solid fa-trash-can w-5"></i> Eliminación Masiva
         </button>
         <button onclick="switchTab('cuotas')" id="nav-cuotas" class="nav-item flex items-center gap-3 px-6 py-2.5 text-sm font-medium w-full text-left hover:bg-slate-50 dark:hover:bg-slate-700/50">
           <i class="fa-solid fa-list-check w-5"></i> Pagos / Cuotas
@@ -224,6 +246,7 @@
         <button type="button" class="ms-btn" onclick="toggleMs('ms-subcategoria')"><span id="lbl-subcategoria" class="truncate">Sub Cat. (Todas)</span> <i class="fa-solid fa-chevron-down text-xs"></i></button>
         <div class="ms-dropdown" id="drop-subcategoria"></div>
       </div>
+      <input type="text" id="f-fecha-compra" placeholder="Fecha Compra..." class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1.5 text-sm flex-1 md:flex-none md:w-56 text-center cursor-pointer">
       <input type="text" id="f-desc" placeholder="Descripción..." class="bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded p-1.5 text-sm flex-1 md:flex-none md:w-48" oninput="triggerFilterUpdate()">
       <button onclick="clearFilters()" class="bg-slate-200 dark:bg-slate-700 px-3 py-1.5 rounded text-sm hover:bg-slate-300 w-full md:w-auto">Limpiar</button>
       <button onclick="window.print()" class="md:ml-auto bg-brand-500 text-white px-3 py-1.5 rounded shadow text-sm w-full md:w-auto mt-2 md:mt-0"><i class="fa-solid fa-file-pdf"></i> Exportar</button>
@@ -371,9 +394,28 @@
     <section id="tab-gestion_compras" class="hidden animate-fade-in">
       <div class="glass-card p-4">
         <h2 class="text-xl font-bold mb-4">Matriz de Compras Raíz</h2>
-        <input type="text" id="g-search" oninput="renderMaster()" placeholder="Buscar en cualquier campo..." class="w-full border rounded p-2 text-sm mb-4 bg-transparent dark:border-slate-700">
+        <div class="flex gap-2 mb-4">
+          <input type="text" id="g-search" oninput="renderMaster()" placeholder="Buscar en cualquier campo..." class="border rounded p-2 text-sm flex-1 bg-transparent dark:border-slate-700">
+          <button onclick="exportFilteredExcel('compras')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded shadow text-[13px] font-medium transition-colors"><i class="fa-solid fa-file-excel mr-1"></i> Descargar Excel</button>
+        </div>
         <div class="overflow-x-auto h-[80vh]">
-          <table class="w-full text-left text-sm whitespace-nowrap"><thead class="border-b dark:border-slate-700 sticky top-0 bg-white dark:bg-slate-800"><tr><th>ID</th><th>Fecha</th><th>Nombre</th><th>Banco</th><th>Resp.</th><th>Total</th><th>Cuotas</th><th>Valor Cuota</th><th>Acción</th></tr></thead><tbody id="t-master" class="divide-y dark:divide-slate-700"></tbody></table>
+          <table class="w-full text-left text-sm whitespace-nowrap"><thead class="border-b dark:border-slate-700 sticky top-0 bg-white dark:bg-slate-800"><tr><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('ID Compra')">ID <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Fecha')">Fecha <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Nombre')">Nombre <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Banco')">Banco <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Comprador')">Resp. <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Monto Total')">Total <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Cuotas Totales')">Cuotas <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortMaster('Monto Cuota')">Valor Cuota <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th>Acción</th></tr></thead><tbody id="t-master" class="divide-y dark:divide-slate-700"></tbody></table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab: Eliminacion Masiva -->
+    <section id="tab-eliminacion_masiva" class="hidden animate-fade-in">
+      <div class="glass-card p-4">
+        <h2 class="text-xl font-bold mb-4 text-red-600">Eliminación Masiva de Compras</h2>
+        <div class="flex gap-2 mb-4">
+          <input type="text" id="e-search" oninput="renderEliminacionMasiva()" placeholder="Buscar en cualquier campo..." class="border rounded p-2 text-sm flex-1 bg-transparent dark:border-slate-700">
+          <button onclick="openModalEliminacionMasiva()" class="bg-red-500 hover:bg-red-600 text-white px-3 py-1.5 rounded shadow text-[13px] font-medium transition-colors"><i class="fa-solid fa-trash mr-1"></i> Eliminar Seleccionados</button>
+        </div>
+        <div class="overflow-x-auto h-[80vh]">
+          <table class="w-full text-left text-sm whitespace-nowrap"><thead class="border-b dark:border-slate-700 sticky top-0 bg-white dark:bg-slate-800"><tr>
+          <th class="p-2"><input type="checkbox" id="chk-all-eliminacion" onchange="toggleAllEliminacion(this)"></th>
+          <th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('ID Compra')">ID <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Fecha')">Fecha <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Nombre')">Nombre <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Banco')">Banco <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Comprador')">Resp. <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Monto Total')">Total <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Cuotas Totales')">Cuotas <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortEliminacion('Monto Cuota')">Valor Cuota <i class="fa-solid fa-sort text-xs opacity-50"></i></th></tr></thead><tbody id="t-eliminacion-masiva" class="divide-y dark:divide-slate-700"></tbody></table>
         </div>
       </div>
     </section>
@@ -385,9 +427,10 @@
         <div class="flex gap-2 mb-4">
            <input type="text" id="q-search" oninput="renderEstadoCuotas()" placeholder="Buscar en cualquier campo..." class="border rounded p-2 text-sm flex-1 bg-transparent dark:border-slate-700">
            <select id="q-filtro-estado" onchange="renderEstadoCuotas()" class="border rounded p-2 text-sm bg-transparent dark:border-slate-700"><option value="">Todos</option></select>
+           <button onclick="exportFilteredExcel('cuotas')" class="bg-emerald-500 hover:bg-emerald-600 text-white px-3 py-1.5 rounded shadow text-[13px] font-medium transition-colors"><i class="fa-solid fa-file-excel mr-1"></i> Descargar Excel</button>
         </div>
         <div class="overflow-x-auto h-[80vh]">
-          <table class="w-full text-left text-sm whitespace-nowrap"><thead class="border-b dark:border-slate-700 sticky top-0 bg-white dark:bg-slate-800 z-10"><tr><th>ID Compra</th><th>Transacción</th><th>Vencimiento</th><th>Monto</th><th>Resp.</th><th>Estado</th><th class="text-right">Acción</th></tr></thead><tbody id="t-estado-cuotas" class="divide-y dark:divide-slate-700"></tbody></table>
+          <table class="w-full text-left text-sm whitespace-nowrap"><thead class="border-b dark:border-slate-700 sticky top-0 bg-white dark:bg-slate-800 z-10"><tr><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('ID Compra')">ID Compra <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('Nombre Transaccion')">Transacción <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('Fecha Vencimiento')">Vencimiento <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('Monto')">Monto <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('Comprador')">Resp. <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="cursor-pointer hover:text-brand-500" onclick="setSortCuotas('Estado')">Estado <i class="fa-solid fa-sort text-xs opacity-50"></i></th><th class="text-right">Acción</th></tr></thead><tbody id="t-estado-cuotas" class="divide-y dark:divide-slate-700"></tbody></table>
         </div>
       </div>
     </section>
@@ -423,6 +466,59 @@
     let m_activeTab = 'Banco';
     let currentResumenTab = 'resumen_gastos';
     let isFirstLoad = true;
+    
+    let sortColMaster = ''; let sortAscMaster = true;
+    let sortColCuotas = ''; let sortAscCuotas = true;
+    let sortColEliminacion = ''; let sortAscEliminacion = true;
+
+    function setSortEliminacion(col) {
+       if (sortColEliminacion === col) sortAscEliminacion = !sortAscEliminacion;
+       else { sortColEliminacion = col; sortAscEliminacion = true; }
+       renderEliminacionMasiva();
+    }
+    
+    function setSortMaster(col) {
+       if (sortColMaster === col) sortAscMaster = !sortAscMaster;
+       else { sortColMaster = col; sortAscMaster = true; }
+       renderMaster();
+    }
+    
+    function setSortCuotas(col) {
+       if (sortColCuotas === col) sortAscCuotas = !sortAscCuotas;
+       else { sortColCuotas = col; sortAscCuotas = true; }
+       renderEstadoCuotas();
+    }
+    
+    function exportFilteredExcel(type) {
+      if (typeof XLSX === 'undefined') { alert("Librería Excel no cargada."); return; }
+      const wb = XLSX.utils.book_new();
+      let dataToExport = [];
+      let sheetName = "";
+      let fileName = "";
+      
+      if (type === 'compras') {
+         const term = document.getElementById('g-search').value.toLowerCase();
+         dataToExport = getFilteredCompras().filter(c => !term || Object.values(c).some(val => String(val).toLowerCase().includes(term)));
+         sheetName = "Matriz_Compras";
+         fileName = `Matriz_Compras_${new Date().toISOString().split('T')[0]}.xlsx`;
+      } else if (type === 'cuotas') {
+         const term = document.getElementById('q-search').value.toLowerCase(); 
+         const est = document.getElementById('q-filtro-estado').value;
+         dataToExport = getFilteredCuotas().filter(c => {
+            if(est && c.Estado !== est) return false;
+            if(term && !Object.values(c).some(val => String(val).toLowerCase().includes(term))) return false;
+            return true;
+         });
+         sheetName = "Pagos_Cuotas";
+         fileName = `Pagos_Cuotas_${new Date().toISOString().split('T')[0]}.xlsx`;
+      }
+      
+      if (dataToExport.length === 0) dataToExport = [{ Mensaje: "Sin datos para exportar" }];
+      
+      const ws = XLSX.utils.json_to_sheet(dataToExport);
+      XLSX.utils.book_append_sheet(wb, ws, sheetName);
+      XLSX.writeFile(wb, fileName);
+    }
     
     const mNamesShort = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];
     const formatChartMonth = (p) => { if(!p) return ''; let y = p.substring(0,4); let m = parseInt(p.substring(5,7), 10); return `${mNamesShort[m-1]} ${y}`; };
@@ -473,7 +569,7 @@
       const gfc = document.getElementById('global-filters-container');
       const gk = document.getElementById('global-kpis');
       
-      if (isResumen || tabId === 'gestion_compras' || tabId === 'cuotas') {
+      if (isResumen || tabId === 'gestion_compras' || tabId === 'eliminacion_masiva' || tabId === 'cuotas') {
          if (gfc) gfc.style.display = 'block';
       } else {
          if (gfc) gfc.style.display = 'none';
@@ -487,6 +583,7 @@
          gk.style.display = 'none';
          if(tabId === 'cuotas') renderEstadoCuotas();
          if(tabId === 'gestion_compras') renderMaster();
+         if(tabId === 'eliminacion_masiva') renderEliminacionMasiva();
          if(tabId === 'mantenedores') renderDicts();
       }
     }
@@ -500,6 +597,7 @@
        const active = getCurrentActiveTab();
        if (active.startsWith('resumen') || active === 'calendario') renderActiveDashboard();
        else if (active === 'gestion_compras') renderMaster();
+       else if (active === 'eliminacion_masiva') renderEliminacionMasiva();
        else if (active === 'cuotas') renderEstadoCuotas();
     }
 
@@ -658,6 +756,7 @@
       
       updateDependentDropdowns('all');
       document.getElementById('f-desc').value = '';
+      if(window.fpFechaCompra) window.fpFechaCompra.clear();
       
       triggerFilterUpdate();
     }
@@ -725,7 +824,27 @@
       const selPer = getSelectedMs('drop-persona'); const fDes = document.getElementById('f-desc').value.toLowerCase();
       const selCat = getSelectedMs('drop-categoria'); const selSubCat = getSelectedMs('drop-subcategoria');
       
+      const dr = document.getElementById('f-fecha-compra').value;
+      let fStart = null, fEnd = null;
+      if (dr && dr.includes(' a ')) {
+         [fStart, fEnd] = dr.split(' a ');
+      } else if (dr) {
+         fStart = dr; fEnd = dr;
+      }
+      
+      const compMap = {};
+      if (fStart && fEnd) {
+         rawData.compras.forEach(comp => {
+            compMap[String(comp['ID Compra']).replace(/\.0$/, '').trim()] = (comp.Fecha || '').substring(0, 10);
+         });
+      }
+      
       return rawData.cuotas.filter(c => {
+        if (fStart && fEnd) {
+            let cid = String(c['ID Compra']).replace(/\.0$/, '').trim();
+            let fc = compMap[cid] || '';
+            if (!fc || fc < fStart || fc > fEnd) return false;
+        }
         let v = c['Fecha Vencimiento'] || ''; let y = v.substring(0,4); let m = v.substring(0,7);
         if(selAnio.length > 0 && !selAnio.includes(y)) return false;
         if(selMes.length > 0 && !selMes.includes(m)) return false;
@@ -1201,14 +1320,76 @@
       });
     }
 
+    function renderEliminacionMasiva() {
+      const term = document.getElementById('e-search').value.toLowerCase();
+      const tb = document.getElementById('t-eliminacion-masiva');
+      let filtered = getFilteredCompras().filter(c => {
+         if(!term) return true;
+         return Object.values(c).some(val => String(val).toLowerCase().includes(term));
+      });
+      if (sortColEliminacion) {
+         filtered.sort((a,b) => {
+            let va = a[sortColEliminacion] || ''; let vb = b[sortColEliminacion] || '';
+            if (typeof va === 'number' && typeof vb === 'number') return sortAscEliminacion ? va - vb : vb - va;
+            return sortAscEliminacion ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+         });
+      }
+      tb.innerHTML = filtered.slice(0, 300).map(c => {
+        const mTotal = Number(c['Monto Total']) || 0;
+        const cTotales = Number(c['Cuotas Totales']) || 1;
+        const mCuota = Number(c['Monto Cuota']) || (mTotal / cTotales);
+        const shortId = (c['ID Compra'] || '').split('-')[0];
+        return `
+        <tr class="hover:bg-slate-100 dark:hover:bg-slate-800">
+        <td class="p-2"><input type="checkbox" class="chk-item-eliminacion w-4 h-4" value="${c['ID Compra']}"></td>
+        <td class="p-2 font-mono text-xs text-slate-500" title="${c['ID Compra']}">${shortId}</td><td class="p-2">${(c.Fecha||'').substring(0,10)}</td><td class="p-2 font-medium">${c.Nombre}</td><td class="p-2">${getBankIcon(c.Banco)}<span class="hidden md:inline">${c.Banco}</span></td><td class="p-2">${c.Comprador}</td><td class="p-2">$${mTotal.toLocaleString('es-CL')}</td><td class="p-2">${cTotales}</td><td class="p-2">$${mCuota.toLocaleString('es-CL')}</td>
+        </tr>
+      `}).join('');
+      document.getElementById('chk-all-eliminacion').checked = false;
+    }
+
+    function toggleAllEliminacion(el) {
+       const chks = document.querySelectorAll('.chk-item-eliminacion');
+       chks.forEach(c => c.checked = el.checked);
+    }
+    
+    function openModalEliminacionMasiva() {
+       const chks = document.querySelectorAll('.chk-item-eliminacion:checked');
+       if(chks.length === 0) return alert("Selecciona al menos una compra para eliminar.");
+       document.getElementById('del-masivo-pass').value = '';
+       document.getElementById('del-masivo-modal').style.display = 'flex';
+    }
+    
+    function confirmarEliminacionMasiva() {
+       const pass = document.getElementById('del-masivo-pass').value;
+       if(pass !== 'Jhzf1995*@') return alert("Contraseña incorrecta.");
+       
+       const chks = document.querySelectorAll('.chk-item-eliminacion:checked');
+       const ids = Array.from(chks).map(c => c.value);
+       
+       document.getElementById('del-masivo-modal').style.display = 'none';
+       showLoader();
+       google.script.run.withSuccessHandler(res => {
+           initData();
+           showToast(res);
+       }).deleteComprasMasivas(ids);
+    }
+
     function renderMaster() {
       const term = document.getElementById('g-search').value.toLowerCase();
       const tb = document.getElementById('t-master');
-      let filtered = getFilteredCompras();
-      tb.innerHTML = filtered.filter(c => {
+      let filtered = getFilteredCompras().filter(c => {
          if(!term) return true;
          return Object.values(c).some(val => String(val).toLowerCase().includes(term));
-      }).slice(0, 100).map(c => {
+      });
+      if (sortColMaster) {
+         filtered.sort((a,b) => {
+            let va = a[sortColMaster] || ''; let vb = b[sortColMaster] || '';
+            if (typeof va === 'number' && typeof vb === 'number') return sortAscMaster ? va - vb : vb - va;
+            return sortAscMaster ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+         });
+      }
+      tb.innerHTML = filtered.slice(0, 100).map(c => {
         const mTotal = Number(c['Monto Total']) || 0;
         const cTotales = Number(c['Cuotas Totales']) || 1;
         const mCuota = Number(c['Monto Cuota']) || (mTotal / cTotales);
@@ -1224,12 +1405,19 @@
     function renderEstadoCuotas() {
       const term = document.getElementById('q-search').value.toLowerCase(); const est = document.getElementById('q-filtro-estado').value;
       const estadosActivos = rawData.diccionarios.filter(d=>d.tipo==='Estado' && d.habilitado==='Si').map(d=>d.valor);
-      let filtered = getFilteredCuotas();
-      document.getElementById('t-estado-cuotas').innerHTML = filtered.filter(c => {
+      let filtered = getFilteredCuotas().filter(c => {
          if(est && c.Estado !== est) return false;
          if(term && !Object.values(c).some(val => String(val).toLowerCase().includes(term))) return false;
          return true;
-      }).slice(0, 100).map(c => {
+      });
+      if (sortColCuotas) {
+         filtered.sort((a,b) => {
+            let va = a[sortColCuotas] || ''; let vb = b[sortColCuotas] || '';
+            if (typeof va === 'number' && typeof vb === 'number') return sortAscCuotas ? va - vb : vb - va;
+            return sortAscCuotas ? String(va).localeCompare(String(vb)) : String(vb).localeCompare(String(va));
+         });
+      }
+      document.getElementById('t-estado-cuotas').innerHTML = filtered.slice(0, 100).map(c => {
         let estadosSelectHTML = estadosActivos.includes(c.Estado) ? '' : `<option value="${c.Estado}" selected>${c.Estado}</option>`;
         estadosSelectHTML += estadosActivos.map(e => `<option value="${e}" ${c.Estado===e?'selected':''}>${e}</option>`).join('');
         let disabledAttr = (c.Estado === 'CANCELADO' || c.Estado === 'ANULADO') ? 'disabled' : '';
@@ -1455,14 +1643,21 @@
     }
     
     function triggerImport() {
+      const btn = document.querySelector('button[onclick="triggerImport()"]');
+      if (btn) btn.disabled = true;
       showLoader();
       google.script.run.withSuccessHandler(res => {
+         if (btn) btn.disabled = false;
          hideLoader();
          if (res && res.message) alert(res.message);
          if (res && res.status === 'ok') {
             initData(); // Refrescar los datos si hubo importación
             switchTab('gestion_compras');
          }
+      }).withFailureHandler(err => {
+         if (btn) btn.disabled = false;
+         hideLoader();
+         alert("Error de red o servidor: " + err);
       }).importarComprasDesdeHoja();
     }
 
@@ -1511,6 +1706,17 @@
     window.onload = () => {
       initData();
       document.getElementById('c-fecha').value = new Date().toISOString().split('T')[0];
+      
+      window.fpFechaCompra = flatpickr("#f-fecha-compra", {
+         mode: "range",
+         dateFormat: "Y-m-d",
+         locale: "es",
+         onChange: function(selectedDates, dateStr, instance) {
+            if (selectedDates.length === 0 || selectedDates.length === 2) {
+               triggerFilterUpdate();
+            }
+         }
+      });
     };
   </script>
 </body>
