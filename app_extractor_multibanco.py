@@ -43,13 +43,17 @@ def format_date(dt):
 
 def detect_bank(doc):
     p0_text = doc[0].get_text().upper()
+    full_text = " ".join([p.get_text() for p in doc]).upper()
+
     if "BANCO RIPLEY" in p0_text or "TARJETA DE CRÉDITO BANCO RIPLEY" in p0_text or ("RIPLEY" in p0_text and "MASTERCARD" in p0_text):
         return "RIPLEY"
     if "BANCO FALABELLA" in p0_text or "CMR" in p0_text or "FPUNTOS" in p0_text:
         return "FALABELLA"
-    if "SANTANDER" in p0_text or "WORLDMEMBER" in p0_text:
+    if "SANTANDER" in p0_text or "WORLDMEMBER" in p0_text or "PINPASS" in p0_text:
         return "SANTANDER"
-    full_text = " ".join([p.get_text() for p in doc]).upper()
+    if "DÓLARES-PREMIO" in full_text or "DOLARES-PREMIO" in full_text or "TRAVEL TIENDA" in full_text or "BANCO DE CHILE" in full_text:
+        return "BANCO DE CHILE"
+        
     if "BANCO RIPLEY" in full_text:
         return "RIPLEY"
     if "SANTANDER" in full_text:
@@ -313,6 +317,94 @@ def parse_falabella_pdf(doc):
             })
     return extracted_rows
 
+def parse_banco_chile_pdf(doc):
+    extracted_rows = []
+    for page_num in range(min(2, len(doc))):
+        page = doc[page_num]
+        words = page.get_text('words')
+        
+        lines_dict = {}
+        for w in words:
+            y_val = round(w[1], 1)
+            matched = None
+            for k in lines_dict:
+                if abs(k - y_val) < 3.5:
+                    matched = k
+                    break
+            if matched is None:
+                matched = y_val
+                lines_dict[matched] = []
+            lines_dict[matched].append(w)
+            
+        for y in sorted(lines_dict.keys()):
+            lw = sorted(lines_dict[y], key=lambda x: x[0])
+            full_line = ' '.join(w[4] for w in lw)
+            
+            date_words = [w for w in lw if 95 <= w[0] <= 140 and re.match(r'^\d{2}/\d{2}/\d{2}$', w[4])]
+            if not date_words:
+                continue
+                
+            fecha = date_words[0][4]
+            parts = fecha.split('/')
+            if len(parts) == 3 and len(parts[2]) == 2:
+                fecha_full = f"{parts[0]}/{parts[1]}/20{parts[2]}"
+            else:
+                fecha_full = fecha
+
+            if any(h in full_line for h in ['PERIODO', 'ESTADO DE CUENTA', 'PAGAR HASTA']):
+                continue
+
+            cuota_words = [w[4] for w in lw if 500 <= w[0] <= 535 and re.match(r'^\d{2}/\d{2}$', w[4])]
+            cuota = cuota_words[0] if cuota_words else '01/01'
+
+            desc_words = [
+                w[4] for w in lw 
+                if 190 <= w[0] <= 370 
+                and not w[4].startswith('$') 
+                and w[4] not in ['TASA', 'INT.', 'INT', 'TASA.', '0,00%', '2,53%'] 
+                and not re.match(r'^\d+,\d+%$', w[4])
+            ]
+            
+            if not desc_words:
+                desc_words = [
+                    w[4] for w in lw 
+                    if 140 <= w[0] <= 370 
+                    and not re.match(r'^\d{12}$', w[4]) 
+                    and not w[4].startswith('$')
+                ]
+                
+            desc = ' '.join(desc_words).strip()
+            for ciu in ['LASCONDES', 'LAS CONDES', 'SANTIAGO', 'HUECHURABA']:
+                if desc.endswith(ciu):
+                    desc = desc[:-len(ciu)].strip()
+
+            amounts = re.findall(r'\$\s*(-?[\d\.]+)', full_line)
+            if len(amounts) >= 3:
+                monto_total = amounts[0]
+                monto_cuota = amounts[-1]
+            elif len(amounts) == 2:
+                monto_total = amounts[0]
+                monto_cuota = amounts[1]
+            elif len(amounts) == 1:
+                monto_total = amounts[0]
+                monto_cuota = amounts[0]
+            else:
+                monto_total = ''
+                monto_cuota = ''
+
+            extracted_rows.append({
+                'banco': 'Banco de Chile',
+                'fecha_raw': fecha_full,
+                'fecha_dt': parse_date(fecha_full),
+                'descripcion': desc,
+                'boleta': '',
+                'monto_op': monto_total,
+                'monto_total': monto_total,
+                'cuotas': cuota,
+                'cargo_mes': monto_cuota
+            })
+    return extracted_rows
+
 def parse_any_pdf(pdf_path, password=None):
     doc = pymupdf.open(pdf_path)
     if doc.is_encrypted:
@@ -330,6 +422,8 @@ def parse_any_pdf(pdf_path, password=None):
         rows = parse_santander_pdf(doc)
     elif bank == 'FALABELLA':
         rows = parse_falabella_pdf(doc)
+    elif bank == 'BANCO DE CHILE':
+        rows = parse_banco_chile_pdf(doc)
     else:
         # Intenta Ripley por defecto si no se detectó
         rows = parse_ripley_pdf(doc)
@@ -381,7 +475,7 @@ class MultiBankExtractorApp:
         
         lbl_subtitle = tk.Label(
             header_frame, 
-            text="Ripley Mastercard | Santander WorldMember | CMR Falabella", 
+            text="Ripley Mastercard | Santander WorldMember | CMR Falabella | Banco de Chile Visa", 
             font=('Segoe UI', 10),
             fg="#e8f0fe", 
             bg=self.primary_color
