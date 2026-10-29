@@ -66,7 +66,7 @@ def parse_ripley_pdf(doc):
     extracted_rows = []
     for page in doc:
         words = page.get_text('words')
-        tw = [w for w in words if 425 <= w[1] <= 575]
+        tw = [w for w in words if 435 <= w[1] <= 575]
         
         lines_dict = {}
         for w in tw:
@@ -86,69 +86,74 @@ def parse_ripley_pdf(doc):
             full_line_text = ' '.join(w[4] for w in lw)
             
             if any(sec in full_line_text for sec in [
-                '2.1. TOTAL OPERACIONES', 'COMPRAS NACIONALES', 'COMPRAS INTERNACIONALES',
-                'SIN MOVIMIENTO', 'OTROS MOVIMIENTOS', '2.2. PRODUCTOS O SERVICIOS',
-                '2.3. CARGOS, COMISIONES', '2.4. TRANSACCIONES NO FACTURADAS',
+                '2.1. TOTAL', 'COMPRAS NACIONALES', 'COMPRAS INTERNACIONALES',
+                'SIN MOVIMIENTO', 'OTROS MOVIMIENTOS', '2.2. PRODUCTOS',
+                '2.3. CARGOS', '2.4. TRANSACCIONES NO FACTURADAS',
                 'TOTAL OPERACIONES'
-            ]) and not re.search(r'\d{2}/[A-Z]{3}/\d{2}', full_line_text):
+            ]):
                 continue
                 
             if full_line_text.strip() in ['RIPLEY', 'COMPRAS NACIONALES', 'COMPRAS INTERNACIONALES', 'OTROS MOVIMIENTOS']:
                 continue
 
-            fecha_words = []
-            desc_words = []
-            boleta_words = []
-            monto_op_words = []
-            monto_total_words = []
-            cuota_words = []
-            cargo_mes_words = []
+            date_words = [w[4] for w in lw if 110 <= w[0] <= 148 and re.match(r'^\d{2}/[A-Z]{3}/\d{2}$', w[4])]
+            fecha_raw = date_words[0] if date_words else ''
             
-            for w in lw:
-                x0 = w[0]
-                txt = w[4]
-                if 110 <= x0 <= 148:
-                    fecha_words.append(txt)
-                elif 148 < x0 <= 250:
-                    desc_words.append(txt)
-                elif 250 < x0 <= 305:
-                    boleta_words.append(txt)
-                elif 305 < x0 <= 375:
-                    monto_op_words.append(txt)
-                elif 375 < x0 <= 445:
-                    monto_total_words.append(txt)
-                elif 445 < x0 <= 495:
-                    cuota_words.append(txt)
-                elif 495 < x0 <= 570:
-                    cargo_mes_words.append(txt)
+            fecha_std = ''
+            if fecha_raw:
+                f_tmp = fecha_raw
+                for m_txt, m_num in MONTH_MAP.items():
+                    if m_txt in f_tmp:
+                        f_tmp = f_tmp.replace(m_txt, m_num)
+                        break
+                p = f_tmp.split('/')
+                if len(p) == 3:
+                    fecha_std = f"{p[0]}/{p[1]}/20{p[2]}"
+            elif 'COMISION MANT.' in full_line_text:
+                fecha_std = ''
+            else:
+                continue
 
-            f_str = ' '.join(fecha_words).strip()
-            d_str = ' '.join(desc_words).strip()
-            b_str = ' '.join(boleta_words).strip()
-            mo_str = ' '.join(monto_op_words).strip()
-            mt_str = ' '.join(monto_total_words).strip()
-            c_str = ' '.join(cuota_words).strip()
-            cm_str = ' '.join(cargo_mes_words).strip()
+            # Descripcion (150 <= x0 <= 390)
+            desc_words = [w[4] for w in lw if 150 <= w[0] <= 390]
+            desc = ' '.join(desc_words).strip()
             
-            if not f_str and not d_str and not cm_str:
+            # Boleta (400 <= x0 <= 435)
+            boleta_words = [w[4] for w in lw if 400 <= w[0] <= 435]
+            boleta = boleta_words[0] if boleta_words else ''
+
+            # Montos basados en los limites de columnas reales
+            m_op = [w[4] for w in lw if 440 <= w[0] <= 475]
+            m_total = [w[4] for w in lw if 480 <= w[0] <= 515]
+            c_words = [w[4] for w in lw if 516 <= w[0] <= 540]
+            cm_words = [w[4] for w in lw if 542 <= w[0] <= 575]
+
+            monto_cuota = cm_words[0] if cm_words else ''
+            monto_total = m_total[0] if m_total else (m_op[0] if m_op else monto_cuota)
+            
+            cuota = '01/01'
+            if c_words:
+                c_val = c_words[0]
+                if re.match(r'^\d{2}/\d{2}$', c_val):
+                    cuota = c_val
+                elif c_val in ['S/C', 'SC']:
+                    cuota = '01/01'
+                elif c_val.isdigit():
+                    cuota = f"{int(c_val):02d}/--"
+
+            if not monto_cuota and not monto_total:
                 continue
-                
-            if f_str and not re.match(r'\d{2}/[A-Z]{3}/\d{2}', f_str):
-                continue
-                
-            if not f_str and any(header_word in d_str for header_word in ['FECHA', 'DESCRIPCION', 'MONTO', 'CUOTA']):
-                continue
-                
+
             extracted_rows.append({
                 'banco': 'Ripley',
-                'fecha_raw': f_str,
-                'fecha_dt': parse_date(f_str),
-                'descripcion': d_str,
-                'boleta': b_str,
-                'monto_op': mo_str,
-                'monto_total': mt_str,
-                'cuotas': c_str,
-                'cargo_mes': cm_str
+                'fecha_raw': fecha_std or fecha_raw,
+                'fecha_dt': parse_date(fecha_std or fecha_raw),
+                'descripcion': desc,
+                'boleta': boleta,
+                'monto_op': monto_total,
+                'monto_total': monto_total,
+                'cuotas': cuota,
+                'cargo_mes': monto_cuota
             })
     return extracted_rows
 
