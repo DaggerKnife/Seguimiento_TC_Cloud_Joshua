@@ -64,9 +64,10 @@ def detect_bank(doc):
 
 def parse_ripley_pdf(doc):
     extracted_rows = []
-    for page in doc:
+    for page_num in range(min(2, len(doc))):
+        page = doc[page_num]
         words = page.get_text('words')
-        tw = [w for w in words if 435 <= w[1] <= 575]
+        tw = [w for w in words if 425 <= w[1] <= 580]
         
         lines_dict = {}
         for w in tw:
