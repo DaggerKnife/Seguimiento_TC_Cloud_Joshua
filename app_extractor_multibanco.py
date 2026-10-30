@@ -161,9 +161,18 @@ def parse_ripley_pdf(doc):
 def parse_santander_pdf(doc):
     extracted_rows = []
     for page_num in range(len(doc)):
-        if page_num == 3: # Pagina 4 es resumen general
-            continue
         page = doc[page_num]
+        txt = page.get_text()
+        
+        # Saltar paginas que corresponden estrictamente al resumen general / evolucion de pagos
+        if any(h in txt for h in [
+            'III. INFORMACION DE PAGO', 'III.    INFORMACI',
+            'EVOLUCION MONTOS FACTURADOS', 'EVOLUCI\xd3N MONTOS FACTURADOS',
+            'EVOLUCIÓN MONTOS FACTURADOS', 'EVOLUCIN MONTOS FACTURADOS',
+            'PAGOS CON RETRASO GENERARAN'
+        ]):
+            continue
+
         words = page.get_text('words')
         
         lines_dict = {}
@@ -179,15 +188,22 @@ def parse_santander_pdf(doc):
                 lines_dict[matched] = []
             lines_dict[matched].append(w)
             
+        comprobante_found = False
         for y in sorted(lines_dict.keys()):
             lw = sorted(lines_dict[y], key=lambda x: x[0])
             full_line = ' '.join(w[4] for w in lw)
             
+            # Cortar cualquier contenido en la parte inferior si llegamos al cupon de comprobante de pago
+            if 'COMPROBANTE DE PAGO' in full_line:
+                comprobante_found = True
+            if comprobante_found:
+                continue
+
             if any(h in full_line for h in [
-                'PAGAR HASTA', 'FECHA ESTADO', 'PERIODO FACTURADO', 'PERÍODO', 
-                'COMPROBANTE DE PAGO', 'ESTADO DE CUENTA', 'I. INFORMACION',
+                'PAGAR HASTA', 'FECHA ESTADO', 'PERIODO FACTURADO', 'PERÍODO', 'PERODO',
+                'ESTADO DE CUENTA', 'I. INFORMACION',
                 'TOTAL OPERACIONES', 'PRODUCTOS O SERVICIOS', 'CARGOS, COMISIONES',
-                'INFORMACION COMPRAS EN CUOTAS', 'LUGAR DE', 'OPERACIÓN', 'EMISOR',
+                'INFORMACION COMPRAS EN CUOTAS', 'LUGAR DE', 'OPERACIÓN', 'OPERACIN',
                 'CLIENTE', 'Timbre', 'Banco', 'NOMBRE'
             ]) and not re.search(r'\b\d{2}/\d{2}/\d{4}\b', full_line):
                 continue
@@ -200,12 +216,10 @@ def parse_santander_pdf(doc):
                 continue
                 
             fecha = date_match.group(1)
-            if any(h in full_line for h in ['PAGAR HASTA', 'FECHA ESTADO DE CUENTA', 'PERIODO FACTURADO']):
-                continue
-            if '09/10/2026' in fecha and '466.147' in full_line:
+            if any(h in full_line for h in ['PAGAR HASTA', 'FECHA ESTADO DE CUENTA', 'PERIODO FACTURADO', 'PERODO FACTURADO']):
                 continue
 
-            cuota_words = [w[4] for w in lw if 480 <= w[0] <= 530 and re.match(r'^\d{2}/\d{2}$', w[4])]
+            cuota_words = [w[4] for w in lw if 480 <= w[0] <= 535 and re.match(r'^\d{2}/\d{2}$', w[4])]
             cuota = cuota_words[0] if cuota_words else '01/01'
 
             amounts = re.findall(r'\$\s*(-?[\d\.]+)', full_line)
@@ -213,7 +227,7 @@ def parse_santander_pdf(doc):
                 continue
 
             if cuota != '01/01':
-                desc_words = [w[4] for w in lw if 125 <= w[0] <= 255]
+                desc_words = [w[4] for w in lw if 125 <= w[0] <= 270]
             else:
                 desc_words = [
                     w[4] for w in lw 
@@ -667,13 +681,18 @@ class MultiBankExtractorApp:
         
         for i, row in enumerate(self.extracted_data, 1):
             fecha_str = format_date(row['fecha_dt']) if row['fecha_dt'] else row['fecha_raw']
+            cuotas_val = row['cuotas'] or ''
+            if cuotas_val and not cuotas_val.startswith("'"):
+                cuotas_csv = f"'{cuotas_val}"
+            else:
+                cuotas_csv = cuotas_val
             writer.writerow([
                 i,
                 row['banco'],
                 fecha_str,
                 row['descripcion'],
                 row['monto_op'] or row['monto_total'],
-                row['cuotas'],
+                cuotas_csv,
                 row['cargo_mes'],
                 fecha_str
             ])
