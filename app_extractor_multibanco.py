@@ -6,10 +6,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 
-try:
-    import pymupdf
-except ImportError:
-    import fitz as pymupdf
+import fitz as pymupdf
 
 MONTH_MAP = {
     'ENE': '01', 'FEB': '02', 'MAR': '03', 'ABR': '04',
@@ -64,10 +61,16 @@ def detect_bank(doc):
 
 def parse_ripley_pdf(doc):
     extracted_rows = []
-    for page_num in range(min(2, len(doc))):
+    for page_num in range(len(doc)):
         page = doc[page_num]
         words = page.get_text('words')
-        tw = [w for w in words if 425 <= w[1] <= 580]
+        
+        # En la hoja con resumen de pago (grafico), cortar antes de '3. INFORMACIÓN DE PAGO'
+        # En las demas hojas de detalle (hojas 2, 3), la tabla se extiende hasta y=740
+        info_pago = [w for w in words if 'INFORMACIÓN' in w[4] and w[1] > 400]
+        max_y = info_pago[0][1] - 5 if info_pago else 740
+        
+        tw = [w for w in words if 425 <= w[1] <= max_y]
         
         lines_dict = {}
         for w in tw:
