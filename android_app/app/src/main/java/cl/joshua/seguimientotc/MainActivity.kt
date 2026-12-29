@@ -1,6 +1,7 @@
 package cl.joshua.seguimientotc
 
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -90,10 +93,14 @@ import cl.joshua.seguimientotc.ui.StatePagadoBg
 import cl.joshua.seguimientotc.ui.TextMuted
 import cl.joshua.seguimientotc.ui.TextPrimary
 import cl.joshua.seguimientotc.ui.TextSecondary
+import cl.joshua.seguimientotc.ui.UpdateAvailableDialog
 import cl.joshua.seguimientotc.ui.appTextFieldColors
 import cl.joshua.seguimientotc.util.AdminAuthHelper
 import cl.joshua.seguimientotc.util.BiometricHelper
 import cl.joshua.seguimientotc.util.PrefsHelper
+import cl.joshua.seguimientotc.util.ReleaseManifest
+import cl.joshua.seguimientotc.util.UpdateCheckResult
+import cl.joshua.seguimientotc.util.UpdateManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -109,8 +116,21 @@ class MainActivity : FragmentActivity() {
 
     private lateinit var cacheDb: LocalCacheDb
     private var lastBackgroundMillis: Long = 0L
+    private var isAuthenticating: Boolean = false
     private val isUnlockedState = mutableStateOf(true)
+    private val isAdminLoggedInState = mutableStateOf(false)
     private val biometricErrorState = mutableStateOf<String?>(null)
+
+    fun applyScreenSecurityFlag(enabled: Boolean) {
+        if (enabled) {
+            window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,6 +140,9 @@ class MainActivity : FragmentActivity() {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
+
+        // Proteger pantalla en Apps Recientes / capturas según preferencia (activo por defecto)
+        applyScreenSecurityFlag(PrefsHelper.isScreenSecureEnabled(this))
 
         cacheDb = LocalCacheDb(applicationContext)
 
@@ -146,7 +169,10 @@ class MainActivity : FragmentActivity() {
                 } else {
                     SeguimientoTcApp(
                         activity = this,
-                        cacheDb = cacheDb
+                        cacheDb = cacheDb,
+                        isAdminLoggedIn = isAdminLoggedInState.value,
+                        onAdminLoginStateChange = { isAdminLoggedInState.value = it },
+                        onApplyScreenSecure = { applyScreenSecurityFlag(it) }
                     )
                 }
             }
@@ -155,29 +181,39 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        lastBackgroundMillis = System.currentTimeMillis()
+        // Guarda anti-loop: no registrar timestamp mientras el prompt biométrico/PIN del sistema está activo
+        if (!isAuthenticating && isUnlockedState.value) {
+            lastBackgroundMillis = System.currentTimeMillis()
+        }
     }
 
     override fun onStart() {
         super.onStart()
         val bioEnabled = PrefsHelper.isBiometricEnabled(this) && BiometricHelper.canAuthenticate(this)
-        if (bioEnabled && lastBackgroundMillis > 0L) {
+        if (bioEnabled && !isAuthenticating && isUnlockedState.value && lastBackgroundMillis > 0L) {
             val elapsed = System.currentTimeMillis() - lastBackgroundMillis
-            if (elapsed > 10_000L) {
+            if (elapsed > 15_000L) {
+                // Re-bloquear y cerrar sesión administrativa automáticamente
+                isAdminLoggedInState.value = false
                 isUnlockedState.value = false
             }
         }
     }
 
     private fun promptBiometric() {
+        if (isAuthenticating) return
+        isAuthenticating = true
         biometricErrorState.value = null
         BiometricHelper.authenticate(
             activity = this,
             onSuccess = {
+                isAuthenticating = false
+                lastBackgroundMillis = 0L
                 isUnlockedState.value = true
                 biometricErrorState.value = null
             },
             onError = { err ->
+                isAuthenticating = false
                 biometricErrorState.value = err
             }
         )
@@ -187,7 +223,10 @@ class MainActivity : FragmentActivity() {
 @Composable
 private fun SeguimientoTcApp(
     activity: FragmentActivity,
-    cacheDb: LocalCacheDb
+    cacheDb: LocalCacheDb,
+    isAdminLoggedIn: Boolean,
+    onAdminLoginStateChange: (Boolean) -> Unit,
+    onApplyScreenSecure: (Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -198,15 +237,24 @@ private fun SeguimientoTcApp(
     var hasAppliedInitialFilter by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
 
-    // Sesión administrativa: la app SIEMPRE arranca en modo Solo Consulta (igual que la Web)
-    var isAdminLoggedIn by remember { mutableStateOf(false) }
     var showAdminLoginDialog by remember { mutableStateOf(false) }
 
     var apiUrl by remember { mutableStateOf(PrefsHelper.getApiUrl(activity)) }
     var apiToken by remember { mutableStateOf(PrefsHelper.getApiToken(activity)) }
     var localReadOnly by remember { mutableStateOf(PrefsHelper.isLocalReadOnly(activity)) }
     var biometricEnabled by remember { mutableStateOf(PrefsHelper.isBiometricEnabled(activity)) }
+    var hideAmounts by remember { mutableStateOf(PrefsHelper.isHideAmounts(activity)) }
+    var screenSecureEnabled by remember { mutableStateOf(PrefsHelper.isScreenSecureEnabled(activity)) }
     val biometricAvailable = remember { BiometricHelper.canAuthenticate(activity) }
+
+    // Estado de versionamiento y actualizaciones vía GitHub Releases
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var availableRelease by remember { mutableStateOf<ReleaseManifest?>(null) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf("Última versión verificada automáticamente vía GitHub Releases.") }
+    var isDownloadingApk by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(-1) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
 
     val isConfigured = apiUrl.startsWith("https://") && apiToken.isNotBlank()
     val serverReadOnly = snapshot.meta?.readOnly ?: true
@@ -283,7 +331,49 @@ private fun SeguimientoTcApp(
         }
     }
 
-    // Load local SQLite cache immediately on launch, apply current-year default filter, then sync
+    fun checkUpdates(manual: Boolean) {
+        if (isCheckingUpdate) return
+        if (manual && availableRelease != null) {
+            showUpdateDialog = true
+            return
+        }
+        scope.launch {
+            isCheckingUpdate = true
+            try {
+                val res = withContext(Dispatchers.IO) {
+                    UpdateManager.checkForUpdate(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        currentCode = BuildConfig.VERSION_CODE
+                    )
+                }
+                when (res) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        availableRelease = res.manifest
+                        updateStatusText = "Disponible v${res.manifest.version} (build ${res.manifest.versionCode})."
+                        showUpdateDialog = true
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        availableRelease = null
+                        updateStatusText = "Estás usando la última versión (v${res.latestVersion})."
+                        if (manual) showMessage("Seguimiento TC v${res.currentVersion} está al día.")
+                    }
+                    is UpdateCheckResult.NoReleaseYet -> {
+                        availableRelease = null
+                        updateStatusText = "Aún no hay releases publicados en GitHub para comparar."
+                        if (manual) showMessage("Sin releases publicados en GitHub todavía.")
+                    }
+                    is UpdateCheckResult.Error -> {
+                        updateStatusText = "No se pudo verificar versión: ${res.message}"
+                        if (manual) showMessage("Error al buscar actualizaciones: ${res.message}")
+                    }
+                }
+            } finally {
+                isCheckingUpdate = false
+            }
+        }
+    }
+
+    // Load local SQLite cache immediately on launch, apply current-year default filter, then sync & check updates
     LaunchedEffect(Unit) {
         val cached = withContext(Dispatchers.IO) { cacheDb.loadSnapshot() }
         snapshot = cached
@@ -291,6 +381,7 @@ private fun SeguimientoTcApp(
         if (PrefsHelper.isConfigured(activity)) {
             syncFromServer(showSuccessToast = false)
         }
+        checkUpdates(manual = false)
     }
 
     Scaffold(
@@ -346,12 +437,27 @@ private fun SeguimientoTcApp(
 
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        IconButton(
+                            onClick = {
+                                val next = !hideAmounts
+                                hideAmounts = next
+                                PrefsHelper.setHideAmounts(activity, next)
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (hideAmounts) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (hideAmounts) "Mostrar montos" else "Ocultar montos",
+                                tint = if (hideAmounts) BrandSky else TextSecondary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+
                         Surface(
                             onClick = {
                                 if (isAdminLoggedIn) {
-                                    isAdminLoggedIn = false
+                                    onAdminLoginStateChange(false)
                                     showMessage("Sesión admin cerrada (Modo Solo Consulta)")
                                 } else {
                                     showAdminLoginDialog = true
@@ -476,6 +582,7 @@ private fun SeguimientoTcApp(
                     isConfigured = isConfigured,
                     isAdminLoggedIn = isAdminLoggedIn,
                     effectiveReadOnly = effectiveReadOnly,
+                    hideAmounts = hideAmounts,
                     onFilterChange = { filter = it },
                     onOpenConfig = { activeTab = MainTab.MAS },
                     onSelectCuotaTab = { activeTab = MainTab.CUOTAS }
@@ -488,6 +595,7 @@ private fun SeguimientoTcApp(
                     filter = filter,
                     defaultFilter = defaultFilter,
                     effectiveReadOnly = effectiveReadOnly,
+                    hideAmounts = hideAmounts,
                     isBusy = isSyncing,
                     onFilterChange = { filter = it },
                     onChangeStatus = { cuotaId, newSt ->
@@ -508,6 +616,7 @@ private fun SeguimientoTcApp(
                     filter = filter,
                     defaultFilter = defaultFilter,
                     effectiveReadOnly = effectiveReadOnly,
+                    hideAmounts = hideAmounts,
                     isBusy = isSyncing,
                     onFilterChange = { filter = it },
                     onCreateCompra = { req ->
@@ -535,10 +644,17 @@ private fun SeguimientoTcApp(
                     effectiveReadOnly = effectiveReadOnly,
                     biometricEnabled = biometricEnabled,
                     biometricAvailable = biometricAvailable,
+                    hideAmounts = hideAmounts,
+                    screenSecureEnabled = screenSecureEnabled,
+                    appVersionName = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE,
+                    updateStatusText = updateStatusText,
+                    hasUpdateAvailable = availableRelease != null,
+                    isCheckingUpdate = isCheckingUpdate,
                     isBusy = isSyncing,
                     onRequestAdminLogin = { showAdminLoginDialog = true },
                     onAdminLogout = {
-                        isAdminLoggedIn = false
+                        onAdminLoginStateChange(false)
                         showMessage("Sesión admin cerrada (Modo Solo Consulta)")
                     },
                     onSaveConfig = { newUrl, newTok ->
@@ -572,6 +688,16 @@ private fun SeguimientoTcApp(
                         biometricEnabled = enabled
                         PrefsHelper.setBiometricEnabled(activity, enabled)
                     },
+                    onToggleHideAmounts = { hidden ->
+                        hideAmounts = hidden
+                        PrefsHelper.setHideAmounts(activity, hidden)
+                    },
+                    onToggleScreenSecure = { enabled ->
+                        screenSecureEnabled = enabled
+                        PrefsHelper.setScreenSecureEnabled(activity, enabled)
+                        onApplyScreenSecure(enabled)
+                    },
+                    onCheckUpdate = { checkUpdates(manual = true) },
                     onUpdateDict = { id, tipo, valor, hab, icono ->
                         runMutation {
                             SheetsApiClient.updateDiccionario(apiUrl, apiToken, id, tipo, valor, hab, icono)
@@ -583,12 +709,53 @@ private fun SeguimientoTcApp(
         }
     }
 
+    if (showUpdateDialog) {
+        availableRelease?.let { manifest ->
+            UpdateAvailableDialog(
+                currentVersion = BuildConfig.VERSION_NAME,
+                manifest = manifest,
+                isDownloading = isDownloadingApk,
+                downloadProgress = downloadProgress,
+                errorMessage = downloadError,
+                onDownloadAndInstall = {
+                    scope.launch {
+                        isDownloadingApk = true
+                        downloadProgress = 0
+                        downloadError = null
+                        try {
+                            val apkFile = withContext(Dispatchers.IO) {
+                                UpdateManager.downloadAndVerifyApk(
+                                    context = activity,
+                                    manifest = manifest,
+                                    onProgress = { pct -> downloadProgress = pct }
+                                )
+                            }
+                            UpdateManager.launchApkInstaller(activity, apkFile)
+                            if (!manifest.mandatory) showUpdateDialog = false
+                        } catch (e: Exception) {
+                            downloadError = e.message ?: "Error al descargar la actualización"
+                        } finally {
+                            isDownloadingApk = false
+                        }
+                    }
+                },
+                onOpenInBrowser = {
+                    UpdateManager.openInBrowser(activity, manifest.apkUrl.ifBlank { UpdateManager.RELEASES_PAGE_URL })
+                },
+                onDismiss = {
+                    showUpdateDialog = false
+                    downloadError = null
+                }
+            )
+        }
+    }
+
     if (showAdminLoginDialog) {
         AdminLoginDialog(
             canUseBiometric = biometricEnabled && biometricAvailable,
             onDismiss = { showAdminLoginDialog = false },
             onCredentialsSuccess = {
-                isAdminLoggedIn = true
+                onAdminLoginStateChange(true)
                 showAdminLoginDialog = false
                 showMessage("Acceso administrativo concedido")
             },
@@ -596,7 +763,7 @@ private fun SeguimientoTcApp(
                 BiometricHelper.authenticate(
                     activity = activity,
                     onSuccess = {
-                        isAdminLoggedIn = true
+                        onAdminLoginStateChange(true)
                         showAdminLoginDialog = false
                         showMessage("Acceso administrativo concedido por huella")
                     },

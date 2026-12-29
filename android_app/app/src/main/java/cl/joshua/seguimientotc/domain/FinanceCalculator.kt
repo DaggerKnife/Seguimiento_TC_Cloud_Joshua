@@ -413,6 +413,10 @@ object FinanceCalculator {
         return "$${nf.format(amount.roundToLong())}"
     }
 
+    fun formatClpDisplay(amount: Double, hideAmounts: Boolean): String {
+        return if (hideAmounts) "$ ••••••" else formatClp(amount)
+    }
+
     fun formatMonthLabel(yyyyMm: String): String {
         if (yyyyMm.length < 7) return yyyyMm
         val parts = yyyyMm.split("-")

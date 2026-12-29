@@ -52,6 +52,7 @@ fun DashboardScreen(
     isConfigured: Boolean,
     isAdminLoggedIn: Boolean,
     effectiveReadOnly: Boolean,
+    hideAmounts: Boolean,
     onFilterChange: (GlobalFilter) -> Unit,
     onOpenConfig: () -> Unit,
     onSelectCuotaTab: () -> Unit
@@ -137,7 +138,7 @@ fun DashboardScreen(
                             )
                         }
                         Text(
-                            text = FinanceCalculator.formatClp(kpis.totalPeriodo),
+                            text = FinanceCalculator.formatClpDisplay(kpis.totalPeriodo, hideAmounts),
                             color = Color.White,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -186,7 +187,7 @@ fun DashboardScreen(
                     ) {
                         KpiTile(
                             title = "Pagado / Abonado",
-                            amount = FinanceCalculator.formatClp(kpis.pagado),
+                            amount = FinanceCalculator.formatClpDisplay(kpis.pagado, hideAmounts),
                             accentFg = StateAbonadoFg,
                             accentBg = StateAbonadoBg,
                             accentBorder = StateAbonadoBorder,
@@ -194,7 +195,7 @@ fun DashboardScreen(
                         )
                         KpiTile(
                             title = "Pendiente",
-                            amount = FinanceCalculator.formatClp(kpis.pendiente),
+                            amount = FinanceCalculator.formatClpDisplay(kpis.pendiente, hideAmounts),
                             accentFg = StatePendienteFg,
                             accentBg = StatePendienteBg,
                             accentBorder = StatePendienteBorder,
@@ -207,7 +208,7 @@ fun DashboardScreen(
                     ) {
                         KpiTile(
                             title = "Atrasado",
-                            amount = FinanceCalculator.formatClp(kpis.atrasado),
+                            amount = FinanceCalculator.formatClpDisplay(kpis.atrasado, hideAmounts),
                             accentFg = StateAtrasadoFg,
                             accentBg = StateAtrasadoBg,
                             accentBorder = StateAtrasadoBorder,
@@ -215,7 +216,7 @@ fun DashboardScreen(
                         )
                         KpiTile(
                             title = "Futuras",
-                            amount = FinanceCalculator.formatClp(kpis.futuras),
+                            amount = FinanceCalculator.formatClpDisplay(kpis.futuras, hideAmounts),
                             accentFg = StateFuturaFg,
                             accentBg = StateFuturaBg,
                             accentBorder = StateFuturaBorder,
@@ -228,17 +229,17 @@ fun DashboardScreen(
             // Breakdown Cards
             if (byBanco.isNotEmpty()) {
                 item {
-                    BreakdownCard(title = "Gasto por Banco / Tarjeta", items = byBanco)
+                    BreakdownCard(title = "Gasto por Banco / Tarjeta", items = byBanco, hideAmounts = hideAmounts)
                 }
             }
             if (byPersona.isNotEmpty()) {
                 item {
-                    BreakdownCard(title = "Gasto por Persona", items = byPersona)
+                    BreakdownCard(title = "Gasto por Persona", items = byPersona, hideAmounts = hideAmounts)
                 }
             }
             if (byCategoria.isNotEmpty()) {
                 item {
-                    BreakdownCard(title = "Gasto por Categoría", items = byCategoria.take(8))
+                    BreakdownCard(title = "Gasto por Categoría", items = byCategoria.take(8), hideAmounts = hideAmounts)
                 }
             }
             if (byEstado.isNotEmpty()) {
@@ -246,6 +247,7 @@ fun DashboardScreen(
                     BreakdownCard(
                         title = "Distribución por Estado",
                         items = byEstado,
+                        hideAmounts = hideAmounts,
                         colorResolver = { label, _ -> statusStyleFor(label).fg }
                     )
                 }
@@ -283,7 +285,7 @@ fun DashboardScreen(
             }
 
             items(recent, key = { it.idCuota }) { cuota ->
-                CompactCuotaPreviewRow(cuota)
+                CompactCuotaPreviewRow(cuota, hideAmounts = hideAmounts)
             }
         }
     }
@@ -432,6 +434,7 @@ private fun KpiTile(
 private fun BreakdownCard(
     title: String,
     items: List<BreakdownItem>,
+    hideAmounts: Boolean,
     colorResolver: (String, Int) -> Color = { _, idx -> ChartPalette[idx % ChartPalette.size] }
 ) {
     Surface(
@@ -466,7 +469,7 @@ private fun BreakdownCard(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "${FinanceCalculator.formatClp(item.amount)} (${item.percentage.toInt()}%)",
+                            text = "${FinanceCalculator.formatClpDisplay(item.amount, hideAmounts)} (${item.percentage.toInt()}%)",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = TextSecondary
@@ -488,7 +491,7 @@ private fun BreakdownCard(
 }
 
 @Composable
-private fun CompactCuotaPreviewRow(cuota: Cuota) {
+private fun CompactCuotaPreviewRow(cuota: Cuota, hideAmounts: Boolean) {
     val st = statusStyleFor(cuota.estado)
     val cuotaTag = "${cuota.numeroCuota}/${cuota.cuotasTotales}"
     Surface(
@@ -524,7 +527,7 @@ private fun CompactCuotaPreviewRow(cuota: Cuota) {
             Spacer(modifier = Modifier.width(8.dp))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = FinanceCalculator.formatClp(cuota.monto),
+                    text = FinanceCalculator.formatClpDisplay(cuota.monto, hideAmounts),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = st.fg

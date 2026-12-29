@@ -1,7 +1,13 @@
 build/
 .gradle/
+.kotlin/
 app/build/
 local.properties
 *.apk
+*.aab
+*.keystore
+*.jks
+keystore.properties
+*.base64.txt
 .idea/
 *.iml

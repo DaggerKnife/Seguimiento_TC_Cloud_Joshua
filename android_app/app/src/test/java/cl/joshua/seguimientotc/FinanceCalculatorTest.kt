@@ -6,6 +6,8 @@ import cl.joshua.seguimientotc.data.DiccionarioItem
 import cl.joshua.seguimientotc.data.GlobalFilter
 import cl.joshua.seguimientotc.domain.FinanceCalculator
 import cl.joshua.seguimientotc.util.AdminAuthHelper
+import cl.joshua.seguimientotc.util.ReleaseManifest
+import cl.joshua.seguimientotc.util.UpdateManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -60,10 +62,55 @@ class FinanceCalculatorTest {
     }
 
     @Test
-    fun adminAuthHelper_validatesExpectedCredentialsAndRejectsInvalid() {
-        assertTrue(AdminAuthHelper.validateCredentials("192199522", "Jhzf1995*@"))
-        assertFalse(AdminAuthHelper.validateCredentials("192199522", "wrong"))
-        assertFalse(AdminAuthHelper.validateCredentials("otro", "Jhzf1995*@"))
+    fun adminAuthHelper_rejectsInvalidCredentialsAndHashesDeterministically() {
+        assertFalse(AdminAuthHelper.validateCredentials("usuario_invalido", "clave_invalida"))
+        assertFalse(AdminAuthHelper.validateCredentials("", ""))
+        val hashA = AdminAuthHelper.sha256("seguimiento_tc")
+        val hashB = AdminAuthHelper.sha256("seguimiento_tc")
+        assertEquals(64, hashA.length)
+        assertEquals(hashA, hashB)
+    }
+
+    @Test
+    fun formatClpDisplay_masksAmountsWhenPrivacyModeIsEnabled() {
+        assertEquals("$ ••••••", FinanceCalculator.formatClpDisplay(104948304.0, hideAmounts = true))
+        val visible = FinanceCalculator.formatClpDisplay(15000.0, hideAmounts = false)
+        assertTrue(visible.startsWith("$"))
+        assertFalse(visible.contains("•"))
+    }
+
+    @Test
+    fun updateManager_comparesVersionsAndParsesManifestCorrectly() {
+        assertTrue(UpdateManager.compareSemver("1.2.1", "1.2.0") > 0)
+        assertTrue(UpdateManager.compareSemver("v2.0.0", "1.9.9") > 0)
+        assertEquals(0, UpdateManager.compareSemver("v1.2.0", "1.2.0"))
+        assertTrue(UpdateManager.compareSemver("1.1.0", "1.2.0") < 0)
+
+        val json = """
+            {
+              "version": "1.3.0",
+              "versionCode": 4,
+              "apkUrl": "https://github.com/DaggerKnife/Seguimiento_TC_Cloud_Joshua/releases/download/v1.3.0/SeguimientoTC.apk",
+              "apkSha256": "ABCDEF0123456789",
+              "notes": "Mejoras de seguridad y filtros.",
+              "mandatory": true,
+              "releasedAt": "2026-12-30T12:00:00Z"
+            }
+        """.trimIndent()
+        val manifest = UpdateManager.parseManifest(json)
+        assertEquals("1.3.0", manifest.version)
+        assertEquals(4, manifest.versionCode)
+        assertEquals("abcdef0123456789", manifest.apkSha256)
+        assertTrue(manifest.mandatory)
+        assertTrue(UpdateManager.isNewerRelease("1.2.0", 3, manifest))
+        assertFalse(UpdateManager.isNewerRelease("1.3.0", 4, manifest))
+        assertFalse(
+            UpdateManager.isNewerRelease(
+                "1.3.0",
+                4,
+                ReleaseManifest("1.2.0", 3, manifest.apkUrl, "", "", false, "")
+            )
+        )
     }
 
     @Test

@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,6 +73,13 @@ fun MoreScreen(
     effectiveReadOnly: Boolean,
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
+    hideAmounts: Boolean,
+    screenSecureEnabled: Boolean,
+    appVersionName: String,
+    appVersionCode: Int,
+    updateStatusText: String,
+    hasUpdateAvailable: Boolean,
+    isCheckingUpdate: Boolean,
     isBusy: Boolean,
     onRequestAdminLogin: () -> Unit,
     onAdminLogout: () -> Unit,
@@ -80,6 +88,9 @@ fun MoreScreen(
     onSyncNow: () -> Unit,
     onToggleLocalReadOnly: (Boolean) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
+    onToggleHideAmounts: (Boolean) -> Unit,
+    onToggleScreenSecure: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit,
     onUpdateDict: (String, String, String, String, String) -> Unit
 ) {
     val isConfigured = apiUrl.startsWith("https://") && apiToken.isNotBlank()
@@ -112,7 +123,7 @@ fun MoreScreen(
         }
 
         when (activeSub) {
-            MoreSubTab.CALENDARIO -> CalendarSubView(filteredCuotas)
+            MoreSubTab.CALENDARIO -> CalendarSubView(filteredCuotas, hideAmounts = hideAmounts)
             MoreSubTab.MANTENEDORES -> MantenedoresSubView(
                 diccionarios = diccionarios,
                 canEdit = !effectiveReadOnly && !isBusy,
@@ -127,6 +138,13 @@ fun MoreScreen(
                 localReadOnly = localReadOnly,
                 biometricEnabled = biometricEnabled,
                 biometricAvailable = biometricAvailable,
+                hideAmounts = hideAmounts,
+                screenSecureEnabled = screenSecureEnabled,
+                appVersionName = appVersionName,
+                appVersionCode = appVersionCode,
+                updateStatusText = updateStatusText,
+                hasUpdateAvailable = hasUpdateAvailable,
+                isCheckingUpdate = isCheckingUpdate,
                 isBusy = isBusy,
                 onRequestAdminLogin = onRequestAdminLogin,
                 onAdminLogout = onAdminLogout,
@@ -134,14 +152,17 @@ fun MoreScreen(
                 onTestConnection = onTestConnection,
                 onSyncNow = onSyncNow,
                 onToggleLocalReadOnly = onToggleLocalReadOnly,
-                onToggleBiometric = onToggleBiometric
+                onToggleBiometric = onToggleBiometric,
+                onToggleHideAmounts = onToggleHideAmounts,
+                onToggleScreenSecure = onToggleScreenSecure,
+                onCheckUpdate = onCheckUpdate
             )
         }
     }
 }
 
 @Composable
-private fun CalendarSubView(filteredCuotas: List<Cuota>) {
+private fun CalendarSubView(filteredCuotas: List<Cuota>, hideAmounts: Boolean) {
     val (months, byPersona) = remember(filteredCuotas) {
         FinanceCalculator.buildCalendarByPersona(filteredCuotas, maxMonths = 12)
     }
@@ -179,7 +200,7 @@ private fun CalendarSubView(filteredCuotas: List<Cuota>) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(persona, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                        Text(FinanceCalculator.formatClp(totalPersona), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = BrandSky)
+                        Text(FinanceCalculator.formatClpDisplay(totalPersona, hideAmounts), fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = BrandSky)
                     }
                     Row(
                         modifier = Modifier
@@ -200,10 +221,10 @@ private fun CalendarSubView(filteredCuotas: List<Cuota>) {
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
                                         Text(FinanceCalculator.formatMonthLabel(m), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
-                                        Text(FinanceCalculator.formatClp(cell.total), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
-                                        if (cell.paid > 0) Text("Pag: ${FinanceCalculator.formatClp(cell.paid)}", fontSize = 10.sp, color = StateAbonadoFg)
-                                        if (cell.pending > 0) Text("Pen: ${FinanceCalculator.formatClp(cell.pending)}", fontSize = 10.sp, color = StatePendienteFg)
-                                        if (cell.late > 0) Text("Atr: ${FinanceCalculator.formatClp(cell.late)}", fontSize = 10.sp, color = StateAtrasadoFg)
+                                        Text(FinanceCalculator.formatClpDisplay(cell.total, hideAmounts), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = TextPrimary)
+                                        if (cell.paid > 0) Text("Pag: ${FinanceCalculator.formatClpDisplay(cell.paid, hideAmounts)}", fontSize = 10.sp, color = StateAbonadoFg)
+                                        if (cell.pending > 0) Text("Pen: ${FinanceCalculator.formatClpDisplay(cell.pending, hideAmounts)}", fontSize = 10.sp, color = StatePendienteFg)
+                                        if (cell.late > 0) Text("Atr: ${FinanceCalculator.formatClpDisplay(cell.late, hideAmounts)}", fontSize = 10.sp, color = StateAtrasadoFg)
                                     }
                                 }
                             }
@@ -394,6 +415,13 @@ private fun ConnectionConfigSubView(
     localReadOnly: Boolean,
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
+    hideAmounts: Boolean,
+    screenSecureEnabled: Boolean,
+    appVersionName: String,
+    appVersionCode: Int,
+    updateStatusText: String,
+    hasUpdateAvailable: Boolean,
+    isCheckingUpdate: Boolean,
     isBusy: Boolean,
     onRequestAdminLogin: () -> Unit,
     onAdminLogout: () -> Unit,
@@ -401,7 +429,10 @@ private fun ConnectionConfigSubView(
     onTestConnection: (String, String) -> Unit,
     onSyncNow: () -> Unit,
     onToggleLocalReadOnly: (Boolean) -> Unit,
-    onToggleBiometric: (Boolean) -> Unit
+    onToggleBiometric: (Boolean) -> Unit,
+    onToggleHideAmounts: (Boolean) -> Unit,
+    onToggleScreenSecure: (Boolean) -> Unit,
+    onCheckUpdate: () -> Unit
 ) {
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var token by remember(initialToken) { mutableStateOf(initialToken) }
@@ -605,7 +636,7 @@ private fun ConnectionConfigSubView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Bloqueo con Huella / PIN", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                             Text(
-                                if (biometricAvailable) "Solicita biometría al abrir la app o volver tras 10 segundos."
+                                if (biometricAvailable) "Solicita huella, rostro o PIN al abrir y al volver tras 15s (cierra sesión Admin)."
                                 else "Dispositivo sin biometría/PIN configurado.",
                                 fontSize = 11.sp,
                                 color = TextMuted
@@ -615,6 +646,93 @@ private fun ConnectionConfigSubView(
                             checked = biometricEnabled,
                             enabled = biometricAvailable && isAdminLoggedIn,
                             onCheckedChange = onToggleBiometric
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ocultar Montos ($ ••••••)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            Text("Enmascara todos los valores de dinero. También puedes alternarlo con el ícono de ojo arriba.", fontSize = 11.sp, color = TextMuted)
+                        }
+                        Switch(
+                            checked = hideAmounts,
+                            onCheckedChange = onToggleHideAmounts
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Proteger Pantalla (Apps Recientes)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            Text("Bloquea capturas de pantalla y oculta los montos en la vista de aplicaciones recientes.", fontSize = 11.sp, color = TextMuted)
+                        }
+                        Switch(
+                            checked = screenSecureEnabled,
+                            enabled = isAdminLoggedIn,
+                            onCheckedChange = onToggleScreenSecure
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = CardSurface,
+                border = BorderStroke(1.dp, if (hasUpdateAvailable) BrandSky else CardBorder),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Versión y Actualizaciones", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                        StatusPill(
+                            text = if (hasUpdateAvailable) "NUEVA VERSIÓN" else "v$appVersionName",
+                            bg = if (hasUpdateAvailable) StatePendienteBg else StatePagadoBg,
+                            fg = if (hasUpdateAvailable) StatePendienteFg else BrandSky,
+                            borderColor = if (hasUpdateAvailable) StatePendienteBorder else StatePagadoBorder
+                        )
+                    }
+                    Text(
+                        text = "Instalada: Seguimiento TC v$appVersionName (build $appVersionCode)",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextPrimary
+                    )
+                    Text(
+                        text = updateStatusText,
+                        fontSize = 11.sp,
+                        color = TextSecondary
+                    )
+                    Button(
+                        onClick = onCheckUpdate,
+                        enabled = !isCheckingUpdate,
+                        colors = ButtonDefaults.buttonColors(containerColor = BrandSky),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = when {
+                                isCheckingUpdate -> "Consultando GitHub Releases..."
+                                hasUpdateAvailable -> "Ver e Instalar Actualización"
+                                else -> "Buscar Actualizaciones en GitHub"
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                 }

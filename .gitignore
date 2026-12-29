@@ -1,0 +1,21 @@
+# Datos personales y extractos bancarios (NUNCA subir a Git)
+*.pdf
+*.PDF
+*.csv
+*.xlsx
+
+# Compilados y ejecutables locales
+*.apk
+*.aab
+dist/
+__pycache__/
+*.pyc
+*.spec
+
+# Firma Android y secretos locales (NUNCA subir a Git)
+*.keystore
+*.jks
+keystore.properties
+*.base64.txt
+.env
+.env.local

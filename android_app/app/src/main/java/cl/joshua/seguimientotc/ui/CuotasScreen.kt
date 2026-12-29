@@ -65,6 +65,7 @@ fun CuotasScreen(
     filter: GlobalFilter,
     defaultFilter: GlobalFilter,
     effectiveReadOnly: Boolean,
+    hideAmounts: Boolean,
     isBusy: Boolean,
     onFilterChange: (GlobalFilter) -> Unit,
     onChangeStatus: (String, String) -> Unit,
@@ -138,7 +139,7 @@ fun CuotasScreen(
                 color = TextMuted
             )
             Text(
-                text = "Suma: ${FinanceCalculator.formatClp(displayed.filterNot { FinanceCalculator.isLockedStatus(it.estado) }.sumOf { it.monto })}",
+                text = "Suma: ${FinanceCalculator.formatClpDisplay(displayed.filterNot { FinanceCalculator.isLockedStatus(it.estado) }.sumOf { it.monto }, hideAmounts)}",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
@@ -155,6 +156,7 @@ fun CuotasScreen(
                     cuota = cuota,
                     availableStates = availableStates,
                     canEdit = !effectiveReadOnly && !isBusy,
+                    hideAmounts = hideAmounts,
                     onQuickStatus = { newSt -> onChangeStatus(cuota.idCuota, newSt) },
                     onEditClick = { editingCuota = cuota },
                     onDeleteClick = { deletingCuota = cuota }
@@ -218,6 +220,7 @@ private fun CuotaCardItem(
     cuota: Cuota,
     availableStates: List<String>,
     canEdit: Boolean,
+    hideAmounts: Boolean,
     onQuickStatus: (String) -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
@@ -261,7 +264,7 @@ private fun CuotaCardItem(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = FinanceCalculator.formatClp(cuota.monto),
+                        text = FinanceCalculator.formatClpDisplay(cuota.monto, hideAmounts),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = st.fg

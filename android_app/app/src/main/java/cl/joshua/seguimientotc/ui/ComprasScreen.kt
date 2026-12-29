@@ -74,6 +74,7 @@ fun ComprasScreen(
     filter: GlobalFilter,
     defaultFilter: GlobalFilter,
     effectiveReadOnly: Boolean,
+    hideAmounts: Boolean,
     isBusy: Boolean,
     onFilterChange: (GlobalFilter) -> Unit,
     onCreateCompra: (CreateCompraPayload) -> Unit,
@@ -123,6 +124,7 @@ fun ComprasScreen(
                     CompraCardItem(
                         compra = compra,
                         canEdit = !effectiveReadOnly && !isBusy,
+                        hideAmounts = hideAmounts,
                         onEdit = { editingCompra = compra },
                         onDelete = { deletingCompra = compra }
                     )
@@ -204,6 +206,7 @@ fun ComprasScreen(
 private fun CompraCardItem(
     compra: Compra,
     canEdit: Boolean,
+    hideAmounts: Boolean,
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -237,13 +240,13 @@ private fun CompraCardItem(
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = FinanceCalculator.formatClp(compra.montoTotal),
+                        text = FinanceCalculator.formatClpDisplay(compra.montoTotal, hideAmounts),
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = TextPrimary
                     )
                     Text(
-                        text = "${compra.cuotasTotales}x ${FinanceCalculator.formatClp(compra.montoCuota)}",
+                        text = "${compra.cuotasTotales}x ${FinanceCalculator.formatClpDisplay(compra.montoCuota, hideAmounts)}",
                         fontSize = 11.sp,
                         color = BrandSky,
                         fontWeight = FontWeight.SemiBold
