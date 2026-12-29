@@ -38,6 +38,9 @@ jobs:
         run: npm ci
 
       - name: Build production PWA
+        env:
+          VITE_GSHEET_URL: ${{ secrets.VITE_GSHEET_URL }}
+          VITE_GSHEET_TOKEN: ${{ secrets.VITE_GSHEET_TOKEN }}
         run: npm run build
 
       - name: Upload Pages artifact

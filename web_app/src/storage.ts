@@ -1,3 +1,4 @@
+import { EMBEDDED_API_TOKEN, EMBEDDED_API_URL } from './env';
 import type { AppSnapshot, UserProfile } from './types';
 
 const KEYS = {
@@ -11,10 +12,10 @@ const KEYS = {
 };
 
 export const Storage = {
-  getApiUrl: () => localStorage.getItem(KEYS.API_URL) || '',
+  getApiUrl: () => localStorage.getItem(KEYS.API_URL) || EMBEDDED_API_URL,
   setApiUrl: (v: string) => localStorage.setItem(KEYS.API_URL, v.trim()),
 
-  getApiToken: () => localStorage.getItem(KEYS.API_TOKEN) || '',
+  getApiToken: () => localStorage.getItem(KEYS.API_TOKEN) || EMBEDDED_API_TOKEN,
   setApiToken: (v: string) => localStorage.setItem(KEYS.API_TOKEN, v.trim()),
 
   getSessionToken: () => localStorage.getItem(KEYS.SESSION_TOKEN) || '',

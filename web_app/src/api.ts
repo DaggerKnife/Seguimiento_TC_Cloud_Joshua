@@ -205,8 +205,8 @@ function parseDiccionarios(raw: unknown): DiccionarioItem[] {
 }
 
 export const ApiClient = {
-  async ping(url: string, token: string): Promise<ApiMeta> {
-    const resp = await postAction(url, token, '', 'ping');
+  async ping(url: string, token: string, sessionToken = ''): Promise<ApiMeta> {
+    const resp = await postAction(url, token, sessionToken, 'ping');
     const meta = parseMeta(resp.data);
     if (!meta) throw new ApiError('Respuesta de ping sin metadatos.');
     return meta;

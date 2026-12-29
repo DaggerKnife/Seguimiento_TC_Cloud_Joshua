@@ -388,7 +388,7 @@ export default function App() {
             onTestConnection={async (u, t) => {
               setIsSyncing(true);
               try {
-                const meta = await ApiClient.ping(u, t);
+                const meta = await ApiClient.ping(u, t, sessionToken);
                 setSnapshot((s) => ({ ...s, meta }));
                 showToast(`OK: "${meta.sheetName}" (${meta.env}) • ${meta.totalUsuarios} usuarios`);
               } catch (e) {

@@ -11,6 +11,7 @@ import {
   ClipboardPaste,
 } from 'lucide-react';
 import { decodeConnectionCode } from '../connectionCode';
+import { HAS_EMBEDDED_CONNECTION } from '../env';
 
 interface Props {
   initialUrl: string;
@@ -173,16 +174,18 @@ export function LoginView({
                 {isBusy ? 'Validando...' : 'Ingresar'}
               </button>
 
-              <div className="pt-2 border-t border-slate-100 text-center">
-                <button
-                  type="button"
-                  onClick={() => setShowConnEditor(true)}
-                  className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-sky-600 font-medium cursor-pointer"
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  Cambiar conexión Google Sheets
-                </button>
-              </div>
+              {!HAS_EMBEDDED_CONNECTION && (
+                <div className="pt-2 border-t border-slate-100 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setShowConnEditor(true)}
+                    className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-sky-600 font-medium cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    Cambiar conexión Google Sheets
+                  </button>
+                </div>
+              )}
             </form>
           ) : (
             <div className="space-y-3.5">

@@ -18,9 +18,11 @@
  * ============================================================================
  */
 
-var API_VERSION = '2.0.0';
+var API_VERSION = '2.1.0';
 var USUARIOS_SHEET_NAME = 'Usuarios';
 var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 días
+var LOGIN_MAX_ATTEMPTS = 5;
+var LOGIN_LOCK_SECONDS = 15 * 60; // 15 minutos
 
 /**
  * Ejecuta esta función UNA VEZ en el Apps Script de la COPIA (Staging)
@@ -45,6 +47,7 @@ function configurarApiStaging() {
     token = 'STC-' + Utilities.getUuid().replace(/-/g, '').substring(0, 24).toUpperCase();
     props.setProperty('API_TOKEN', token);
   }
+  apiGetOrCreateSessionSecret_(props);
   props.setProperty('API_READ_ONLY', 'false');
   props.setProperty('API_ENV', 'STAGING');
 
@@ -111,6 +114,7 @@ function configurarApiSoloLectura() {
     token = 'STC-' + Utilities.getUuid().replace(/-/g, '').substring(0, 24).toUpperCase();
     props.setProperty('API_TOKEN', token);
   }
+  apiGetOrCreateSessionSecret_(props);
   props.setProperty('API_READ_ONLY', 'true');
   props.setProperty('API_ENV', 'PRODUCCION');
 
@@ -133,6 +137,17 @@ function habilitarEscrituraApi() {
   props.setProperty('API_READ_ONLY', 'false');
   var ss = getSpreadsheet();
   Logger.log('Escritura habilitada para: ' + ss.getName() + ' (ID: ' + ss.getId() + ')');
+}
+
+/**
+ * Rota el secreto interno de sesiones (SESSION_SECRET).
+ * Cierra inmediatamente todas las sesiones activas en todos los dispositivos.
+ */
+function rotarSessionSecret() {
+  var props = PropertiesService.getScriptProperties();
+  var nextSecret = 'SES-' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  props.setProperty('SESSION_SECRET', nextSecret);
+  Logger.log('SESSION_SECRET rotado correctamente. Todas las sesiones previas fueron invalidadas.');
 }
 
 /**
@@ -193,25 +208,52 @@ function doPost(e) {
     var action = String(req.action || '').trim();
     var payload = req.payload || {};
     var sessionToken = String(req.sessionToken || '').trim();
+    var sessionSecret = apiGetOrCreateSessionSecret_(props);
     var isReadOnly = String(props.getProperty('API_READ_ONLY') || 'true').toLowerCase() === 'true';
 
-    // 1. Ping (solo requiere API_TOKEN para probar conectividad)
+    // 1. Ping mínimo sin filtrar metadatos sensibles a clientes no autenticados
     if (action === 'ping') {
-      return apiJsonResponse({ ok: true, data: apiGetMeta(isReadOnly, props) });
+      var authedForPing = null;
+      if (sessionToken) {
+        try { authedForPing = apiRequireSessionUser_(sessionToken, sessionSecret); } catch (ignoreErr) {}
+      }
+      if (authedForPing && authedForPing.rol === 'ADMIN') {
+        return apiJsonResponse({ ok: true, data: apiGetMeta(isReadOnly, props) });
+      }
+      return apiJsonResponse({
+        ok: true,
+        data: {
+          apiVersion: API_VERSION,
+          env: '',
+          readOnly: true,
+          sheetName: 'Servidor conectado',
+          sheetIdSuffix: '',
+          serverTime: new Date().toISOString(),
+          totalCompras: 0,
+          totalCuotas: 0,
+          totalDiccionarios: 0,
+          totalUsuarios: 0
+        }
+      });
     }
 
-    // 2. Login de usuario contra pestaña "Usuarios"
+    // 2. Login de usuario contra pestaña "Usuarios" con protección anti fuerza bruta
     if (action === 'login') {
       var rutInput = String(payload.rut || '').trim();
       var passInput = String(payload.password || '');
       if (!rutInput || !passInput) {
         return apiJsonResponse({ ok: false, error: 'Ingresa tu RUT/Usuario y contraseña.' });
       }
+      var rutKey = apiNormalizeUserId_(rutInput);
+      apiAssertLoginNotLocked_(rutKey);
+
       var authUser = apiAuthenticateUser_(rutInput, passInput);
       if (!authUser) {
+        apiRecordLoginFailure_(rutKey);
         return apiJsonResponse({ ok: false, error: 'RUT/Usuario o contraseña incorrectos, o usuario deshabilitado.' });
       }
-      var issuedToken = apiCreateSessionToken_(authUser.rutNorm, expectedToken);
+      apiClearLoginFailures_(rutKey);
+      var issuedToken = apiCreateSessionToken_(authUser.rutNorm, sessionSecret);
       return apiJsonResponse({
         ok: true,
         data: {
@@ -222,8 +264,8 @@ function doPost(e) {
       });
     }
 
-    // 3. Todas las demás acciones requieren sesión de usuario válida
-    var currentUser = apiRequireSessionUser_(sessionToken, expectedToken);
+    // 3. Todas las demás acciones requieren sesión firmada con SESSION_SECRET privado
+    var currentUser = apiRequireSessionUser_(sessionToken, sessionSecret);
 
     // 3a. Lectura de datos filtrados por permisos del usuario
     if (action === 'getAppData') {
@@ -673,6 +715,45 @@ function apiRequireAdmin_(user) {
     e.code = 'FORBIDDEN';
     throw e;
   }
+}
+
+function apiGetOrCreateSessionSecret_(props) {
+  var sec = props.getProperty('SESSION_SECRET');
+  if (!sec) {
+    sec = 'SES-' + Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('SESSION_SECRET', sec);
+  }
+  return sec;
+}
+
+function apiAssertLoginNotLocked_(rutNorm) {
+  if (!rutNorm) return;
+  try {
+    var cache = CacheService.getScriptCache();
+    var count = parseInt(cache.get('login_fail_' + rutNorm) || '0', 10);
+    if (count >= LOGIN_MAX_ATTEMPTS) {
+      throw new Error('Demasiados intentos fallidos. Por seguridad, intenta nuevamente en 15 minutos.');
+    }
+  } catch (e) {
+    if (e && e.message && e.message.indexOf('Demasiados intentos') !== -1) throw e;
+  }
+}
+
+function apiRecordLoginFailure_(rutNorm) {
+  if (!rutNorm) return;
+  try {
+    var cache = CacheService.getScriptCache();
+    var key = 'login_fail_' + rutNorm;
+    var count = parseInt(cache.get(key) || '0', 10) + 1;
+    cache.put(key, String(count), LOGIN_LOCK_SECONDS);
+  } catch (ignoreErr) {}
+}
+
+function apiClearLoginFailures_(rutNorm) {
+  if (!rutNorm) return;
+  try {
+    CacheService.getScriptCache().remove('login_fail_' + rutNorm);
+  } catch (ignoreErr) {}
 }
 
 function apiCreateSessionToken_(rutNorm, secret) {
