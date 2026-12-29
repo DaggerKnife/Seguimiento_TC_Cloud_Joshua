@@ -18,12 +18,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Logout
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -91,6 +92,7 @@ fun MoreScreen(
     isCheckingUpdate: Boolean,
     isBusy: Boolean,
     onLogout: () -> Unit,
+    onChangePassword: (currentPassword: String, newPassword: String, onDone: (String?) -> Unit) -> Unit,
     onSaveConfig: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onSyncNow: () -> Unit,
@@ -175,6 +177,7 @@ fun MoreScreen(
                 isCheckingUpdate = isCheckingUpdate,
                 isBusy = isBusy,
                 onLogout = onLogout,
+                onChangePassword = onChangePassword,
                 onSaveConfig = onSaveConfig,
                 onTestConnection = onTestConnection,
                 onSyncNow = onSyncNow,
@@ -451,6 +454,7 @@ private fun ConnectionConfigSubView(
     isCheckingUpdate: Boolean,
     isBusy: Boolean,
     onLogout: () -> Unit,
+    onChangePassword: (currentPassword: String, newPassword: String, onDone: (String?) -> Unit) -> Unit,
     onSaveConfig: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onSyncNow: () -> Unit,
@@ -465,6 +469,7 @@ private fun ConnectionConfigSubView(
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var token by remember(initialToken) { mutableStateOf(initialToken) }
     var showToken by remember { mutableStateOf(false) }
+    var showChangePwdDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -502,12 +507,23 @@ private fun ConnectionConfigSubView(
                         color = TextSecondary
                     )
                     OutlinedButton(
+                        onClick = { showChangePwdDialog = true },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, StatePagadoBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Key, contentDescription = null, tint = BrandSky, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cambiar mi Contraseña", color = BrandSky, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
                         onClick = onLogout,
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, StateAtrasadoBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.Logout, contentDescription = null, tint = StateAtrasadoFg, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = StateAtrasadoFg, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("Cerrar Sesión / Cambiar Usuario", color = StateAtrasadoFg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
@@ -770,4 +786,104 @@ private fun ConnectionConfigSubView(
             }
         }
     }
+
+    if (showChangePwdDialog) {
+        ChangeOwnPasswordDialog(
+            isBusy = isBusy,
+            onDismiss = { showChangePwdDialog = false },
+            onSubmit = { cur, next, onError ->
+                onChangePassword(cur, next) { err ->
+                    if (err == null) {
+                        showChangePwdDialog = false
+                    } else {
+                        onError(err)
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun ChangeOwnPasswordDialog(
+    isBusy: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (currentPass: String, newPass: String, onError: (String) -> Unit) -> Unit
+) {
+    var currentPass by remember { mutableStateOf("") }
+    var newPass by remember { mutableStateOf("") }
+    var confirmPass by remember { mutableStateOf("") }
+    var showPass by remember { mutableStateOf(false) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        containerColor = CardSurface,
+        title = { Text("Cambiar mi Contraseña", fontWeight = FontWeight.Bold, color = TextPrimary) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Actualiza tu clave temporal por una personal. Se guardará cifrada (SHA-256) en Google Sheets.",
+                    fontSize = 12.sp,
+                    color = TextSecondary
+                )
+                OutlinedTextField(
+                    value = currentPass,
+                    onValueChange = { currentPass = it; errorMsg = null },
+                    label = { Text("Contraseña actual") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    colors = appTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newPass,
+                    onValueChange = { newPass = it; errorMsg = null },
+                    label = { Text("Nueva contraseña (mín. 4)") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    colors = appTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = confirmPass,
+                    onValueChange = { confirmPass = it; errorMsg = null },
+                    label = { Text("Confirmar nueva contraseña") },
+                    singleLine = true,
+                    visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
+                    colors = appTextFieldColors(),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Mostrar contraseñas", fontSize = 12.sp, color = TextSecondary)
+                    Switch(checked = showPass, onCheckedChange = { showPass = it })
+                }
+                if (!errorMsg.isNullOrBlank()) {
+                    Text(errorMsg!!, fontSize = 12.sp, color = StateAtrasadoFg, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !isBusy,
+                onClick = {
+                    when {
+                        currentPass.isEmpty() -> errorMsg = "Ingresa tu contraseña actual."
+                        newPass.trim().length < 4 -> errorMsg = "Mínimo 4 caracteres para la nueva clave."
+                        newPass != confirmPass -> errorMsg = "Las contraseñas nuevas no coinciden."
+                        newPass == currentPass -> errorMsg = "La nueva contraseña debe ser distinta a la actual."
+                        else -> onSubmit(currentPass, newPass) { err -> errorMsg = err }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = BrandSky)
+            ) { Text(if (isBusy) "Guardando..." else "Guardar Clave", color = Color.White) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isBusy) { Text("Cancelar", color = TextSecondary) }
+        }
+    )
 }

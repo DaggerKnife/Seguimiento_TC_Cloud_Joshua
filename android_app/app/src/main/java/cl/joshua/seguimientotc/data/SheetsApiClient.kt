@@ -118,6 +118,21 @@ object SheetsApiClient {
         return parseManagedUsers(data?.optJSONArray("usuarios"))
     }
 
+    fun changeOwnPassword(
+        url: String,
+        token: String,
+        sessionToken: String,
+        currentPassword: String,
+        newPassword: String
+    ): String {
+        val payload = JSONObject().apply {
+            put("currentPassword", currentPassword)
+            put("newPassword", newPassword)
+        }
+        val resp = postAction(url, token, sessionToken, "changeOwnPassword", payload)
+        return resp.optString("message", "Contraseña actualizada correctamente.")
+    }
+
     fun registrarCompra(url: String, token: String, sessionToken: String, req: CreateCompraPayload): String {
         val payload = JSONObject().apply {
             put("nombre", req.nombre)

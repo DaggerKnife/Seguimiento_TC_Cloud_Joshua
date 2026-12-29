@@ -18,7 +18,7 @@
  * ============================================================================
  */
 
-var API_VERSION = '2.1.0';
+var API_VERSION = '2.2.0';
 var USUARIOS_SHEET_NAME = 'Usuarios';
 var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 días
 var LOGIN_MAX_ATTEMPTS = 5;
@@ -283,6 +283,38 @@ function doPost(e) {
         ok: true,
         data: { usuarios: apiListUsersForAdmin_() }
       });
+    }
+
+    // 3c. Cambio de contraseña propia (habilitado para cualquier usuario autenticado: ADMIN o CONSULTA)
+    if (action === 'changeOwnPassword') {
+      var curPass = String(payload.currentPassword || '');
+      var newPass = String(payload.newPassword || '');
+      if (!curPass || !newPass) {
+        return apiJsonResponse({ ok: false, error: 'Debes ingresar tu contraseña actual y la nueva contraseña.' });
+      }
+      if (newPass.trim().length < 4) {
+        return apiJsonResponse({ ok: false, error: 'La nueva contraseña debe tener al menos 4 caracteres.' });
+      }
+      if (!apiVerifyPassword_(curPass, currentUser.passwordStored)) {
+        return apiJsonResponse({ ok: false, error: 'Tu contraseña actual no es correcta.' });
+      }
+      var pwdLock = LockService.getScriptLock();
+      if (!pwdLock.tryLock(15000)) {
+        return apiJsonResponse({ ok: false, error: 'El documento está ocupado. Reintenta en unos segundos.' });
+      }
+      try {
+        var ssPwd = getSpreadsheet();
+        var userSheet = ssPwd.getSheetByName(USUARIOS_SHEET_NAME);
+        if (!userSheet) throw new Error('Hoja Usuarios no encontrada.');
+        var freshUser = apiFindUserByNorm_(currentUser.rutNorm);
+        if (!freshUser || !freshUser.habilitado) {
+          throw new Error('Usuario no encontrado o deshabilitado.');
+        }
+        userSheet.getRange(freshUser.rowIndex, 3).setValue('sha256:' + apiSha256Hex_(newPass));
+        return apiJsonResponse({ ok: true, message: 'Contraseña actualizada correctamente.' });
+      } finally {
+        pwdLock.releaseLock();
+      }
     }
 
     // 4. Acciones de escritura: exigen rol ADMIN y API_READ_ONLY = false

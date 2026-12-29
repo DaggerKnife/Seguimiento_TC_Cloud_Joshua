@@ -88,7 +88,7 @@ export function LoginView({
           </div>
           <h1 className="text-2xl font-extrabold text-white tracking-tight">Seguimiento TC</h1>
           <p className="text-xs text-sky-100">
-            App Web Segura por RUT y Permisos • v1.3.0
+            App Web Segura por RUT y Permisos • v1.3.1
           </p>
         </div>
 

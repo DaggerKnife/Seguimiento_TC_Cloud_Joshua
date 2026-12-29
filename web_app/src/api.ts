@@ -269,6 +269,20 @@ export const ApiClient = {
     return parseManagedUsers(resp.data?.usuarios);
   },
 
+  async changeOwnPassword(
+    url: string,
+    token: string,
+    sessionToken: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<string> {
+    const resp = await postAction(url, token, sessionToken, 'changeOwnPassword', {
+      currentPassword,
+      newPassword,
+    });
+    return resp.message || 'Contraseña actualizada correctamente.';
+  },
+
   async registrarCompra(
     url: string,
     token: string,

@@ -379,6 +379,26 @@ export default function App() {
             hideAmounts={hideAmounts}
             isBusy={isSyncing}
             onLogout={() => handleLogout()}
+            onChangePassword={async (curPass, newPass) => {
+              setIsSyncing(true);
+              try {
+                const msg = await ApiClient.changeOwnPassword(
+                  apiUrl,
+                  apiToken,
+                  sessionToken,
+                  curPass,
+                  newPass
+                );
+                showToast(msg);
+              } catch (e) {
+                if (e instanceof ApiError && e.isSessionInvalid) {
+                  handleLogout(e.message);
+                }
+                throw e;
+              } finally {
+                setIsSyncing(false);
+              }
+            }}
             onSaveConfig={(u, t) => {
               Storage.setApiUrl(u);
               Storage.setApiToken(t);

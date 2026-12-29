@@ -773,6 +773,33 @@ private fun SeguimientoTcApp(
                     isCheckingUpdate = isCheckingUpdate,
                     isBusy = isSyncing,
                     onLogout = { onLogout(null) },
+                    onChangePassword = { curPass, newPass, onDone ->
+                        scope.launch {
+                            isSyncing = true
+                            try {
+                                val msg = withContext(Dispatchers.IO) {
+                                    SheetsApiClient.changeOwnPassword(
+                                        apiUrl,
+                                        apiToken,
+                                        sessionToken,
+                                        curPass,
+                                        newPass
+                                    )
+                                }
+                                showMessage(msg)
+                                onDone(null)
+                            } catch (e: Exception) {
+                                if (e is SheetsApiException && e.isSessionInvalid) {
+                                    onDone(null)
+                                    onLogout(e.message)
+                                } else {
+                                    onDone(e.message ?: "No se pudo cambiar la contraseña")
+                                }
+                            } finally {
+                                isSyncing = false
+                            }
+                        }
+                    },
                     onSaveConfig = onSaveConnection,
                     onTestConnection = { testUrl, testTok ->
                         scope.launch {

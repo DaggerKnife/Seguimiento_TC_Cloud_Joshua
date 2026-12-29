@@ -4,6 +4,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Link2,
   LogOut,
   Pencil,
@@ -44,6 +45,7 @@ interface Props {
   hideAmounts: boolean;
   isBusy: boolean;
   onLogout: () => void;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onSaveConfig: (url: string, token: string) => void;
   onTestConnection: (url: string, token: string) => void;
   onSyncNow: () => void;
@@ -135,6 +137,7 @@ export function MoreView(props: Props) {
           hideAmounts={props.hideAmounts}
           isBusy={props.isBusy}
           onLogout={props.onLogout}
+          onChangePassword={props.onChangePassword}
           onSaveConfig={props.onSaveConfig}
           onTestConnection={props.onTestConnection}
           onSyncNow={props.onSyncNow}
@@ -774,6 +777,7 @@ function ConfigSubView({
   hideAmounts,
   isBusy,
   onLogout,
+  onChangePassword,
   onSaveConfig,
   onTestConnection,
   onSyncNow,
@@ -789,6 +793,7 @@ function ConfigSubView({
   hideAmounts: boolean;
   isBusy: boolean;
   onLogout: () => void;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<void>;
   onSaveConfig: (url: string, token: string) => void;
   onTestConnection: (url: string, token: string) => void;
   onSyncNow: () => void;
@@ -800,6 +805,7 @@ function ConfigSubView({
   const [url, setUrl] = useState(apiUrl);
   const [token, setToken] = useState(apiToken);
   const [showTok, setShowTok] = useState(false);
+  const [showPwdModal, setShowPwdModal] = useState(false);
 
   const copyText = async (text: string, okMsg: string) => {
     try {
@@ -832,13 +838,33 @@ function ConfigSubView({
         <div className="text-xs text-slate-600">
           Personas visibles: <strong>{personasSummary(currentUser)}</strong>
         </div>
-        <button
-          onClick={onLogout}
-          className="w-full py-2.5 rounded-xl border border-rose-200 text-rose-700 bg-rose-50/50 hover:bg-rose-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <LogOut className="w-4 h-4" /> Cerrar Sesión / Cambiar Usuario
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            onClick={() => setShowPwdModal(true)}
+            disabled={isBusy}
+            className="w-full py-2.5 rounded-xl border border-sky-200 text-sky-700 bg-sky-50/70 hover:bg-sky-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <KeyRound className="w-4 h-4" /> Cambiar mi Contraseña
+          </button>
+          <button
+            onClick={onLogout}
+            className="w-full py-2.5 rounded-xl border border-rose-200 text-rose-700 bg-rose-50/50 hover:bg-rose-50 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" /> Cerrar Sesión
+          </button>
+        </div>
       </div>
+
+      {showPwdModal && (
+        <ChangePasswordModal
+          isBusy={isBusy}
+          onClose={() => setShowPwdModal(false)}
+          onSubmit={async (cur, next) => {
+            await onChangePassword(cur, next);
+            setShowPwdModal(false);
+          }}
+        />
+      )}
 
       {/* Conexión (solo ADMIN) */}
       {isAdmin && (
@@ -978,7 +1004,109 @@ function ConfigSubView({
       </div>
 
       <div className="text-center text-[11px] text-slate-400 pt-1">
-        Seguimiento TC Web PWA v1.3.0 • $0 Cloud (GitHub Pages + Google Sheets)
+        Seguimiento TC Web PWA v1.3.1 • $0 Cloud (GitHub Pages + Google Sheets)
+      </div>
+    </div>
+  );
+}
+
+function ChangePasswordModal({
+  isBusy,
+  onClose,
+  onSubmit,
+}: {
+  isBusy: boolean;
+  onClose: () => void;
+  onSubmit: (currentPass: string, newPass: string) => Promise<void>;
+}) {
+  const [currentPass, setCurrentPass] = useState('');
+  const [newPass, setNewPass] = useState('');
+  const [confirmPass, setConfirmPass] = useState('');
+  const [show, setShow] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const handleSave = async () => {
+    if (!currentPass) return setErr('Ingresa tu contraseña actual.');
+    if (newPass.trim().length < 4) return setErr('La nueva contraseña debe tener al menos 4 caracteres.');
+    if (newPass !== confirmPass) return setErr('La confirmación no coincide con la nueva contraseña.');
+    if (newPass === currentPass) return setErr('La nueva contraseña debe ser distinta a la actual.');
+    setErr(null);
+    try {
+      await onSubmit(currentPass, newPass);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+      <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-3.5 shadow-2xl text-xs">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 text-base">Cambiar mi Contraseña</h3>
+          <button onClick={onClose} className="p-1 text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <p className="text-slate-500">
+          Actualiza tu clave temporal por una personal. Se guardará cifrada (SHA-256) en el servidor.
+        </p>
+
+        <div className="space-y-2.5">
+          <input
+            type={show ? 'text' : 'password'}
+            value={currentPass}
+            onChange={(e) => {
+              setCurrentPass(e.target.value);
+              setErr(null);
+            }}
+            placeholder="Contraseña actual"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
+          />
+          <input
+            type={show ? 'text' : 'password'}
+            value={newPass}
+            onChange={(e) => {
+              setNewPass(e.target.value);
+              setErr(null);
+            }}
+            placeholder="Nueva contraseña (mín. 4 caracteres)"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
+          />
+          <input
+            type={show ? 'text' : 'password'}
+            value={confirmPass}
+            onChange={(e) => {
+              setConfirmPass(e.target.value);
+              setErr(null);
+            }}
+            placeholder="Confirmar nueva contraseña"
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200"
+          />
+          <label className="inline-flex items-center gap-1.5 text-slate-600 cursor-pointer">
+            <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+            Mostrar contraseñas
+          </label>
+        </div>
+
+        {err && <p className="text-rose-600 font-bold">{err}</p>}
+
+        <div className="flex justify-end gap-2 pt-1">
+          <button
+            onClick={onClose}
+            disabled={isBusy}
+            className="px-4 py-2 rounded-xl text-slate-600 font-semibold cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            onClick={handleSave}
+            disabled={isBusy}
+            className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+          >
+            {isBusy ? 'Guardando...' : 'Guardar Clave'}
+          </button>
+        </div>
       </div>
     </div>
   );
