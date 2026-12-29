@@ -4,12 +4,15 @@ import cl.joshua.seguimientotc.data.Compra
 import cl.joshua.seguimientotc.data.Cuota
 import cl.joshua.seguimientotc.data.DiccionarioItem
 import cl.joshua.seguimientotc.data.GlobalFilter
+import cl.joshua.seguimientotc.data.UserProfile
 import cl.joshua.seguimientotc.domain.FinanceCalculator
-import cl.joshua.seguimientotc.util.AdminAuthHelper
+import cl.joshua.seguimientotc.util.ConnectionCodeHelper
 import cl.joshua.seguimientotc.util.ReleaseManifest
 import cl.joshua.seguimientotc.util.UpdateManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,13 +65,28 @@ class FinanceCalculatorTest {
     }
 
     @Test
-    fun adminAuthHelper_rejectsInvalidCredentialsAndHashesDeterministically() {
-        assertFalse(AdminAuthHelper.validateCredentials("usuario_invalido", "clave_invalida"))
-        assertFalse(AdminAuthHelper.validateCredentials("", ""))
-        val hashA = AdminAuthHelper.sha256("seguimiento_tc")
-        val hashB = AdminAuthHelper.sha256("seguimiento_tc")
-        assertEquals(64, hashA.length)
-        assertEquals(hashA, hashB)
+    fun connectionCodeHelper_encodesAndDecodesQuickConfigAndRejectsInvalid() {
+        val url = "https://script.google.com/macros/s/AKfycbxTest/exec"
+        val token = "STC-1234567890ABCDEF"
+        val code = ConnectionCodeHelper.encode(url, token)
+        assertTrue(code.startsWith("STC1:"))
+        val decoded = ConnectionCodeHelper.decode(code)
+        assertNotNull(decoded)
+        assertEquals(url, decoded!!.url)
+        assertEquals(token, decoded.token)
+        assertNull(ConnectionCodeHelper.decode("INVALID-CODE"))
+        assertNull(ConnectionCodeHelper.decode("STC1:not-valid-base64!!!"))
+    }
+
+    @Test
+    fun userProfile_distinguishesAdminAndConsultaPersonaSummaries() {
+        val admin = UserProfile("admin", "Administrador", "ADMIN", listOf("*"))
+        assertTrue(admin.isAdmin)
+        assertEquals("Todas las personas", admin.personasSummary())
+
+        val joshua = UserProfile("19219952-2", "Joshua", "CONSULTA", listOf("Casa", "Joshua", "Boda Joshua"))
+        assertFalse(joshua.isAdmin)
+        assertEquals("Casa, Joshua, Boda Joshua", joshua.personasSummary())
     }
 
     @Test

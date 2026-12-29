@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,8 +20,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -45,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -53,22 +56,28 @@ import androidx.compose.ui.unit.sp
 import cl.joshua.seguimientotc.data.ApiMeta
 import cl.joshua.seguimientotc.data.Cuota
 import cl.joshua.seguimientotc.data.DiccionarioItem
+import cl.joshua.seguimientotc.data.ManagedUser
+import cl.joshua.seguimientotc.data.UpsertUserPayload
+import cl.joshua.seguimientotc.data.UserProfile
 import cl.joshua.seguimientotc.domain.FinanceCalculator
+import cl.joshua.seguimientotc.util.ConnectionCodeHelper
 
 private enum class MoreSubTab(val label: String) {
     CALENDARIO("Calendario"),
+    USUARIOS("Usuarios"),
     MANTENEDORES("Mantenedores"),
-    CONEXION("Conexión y Config")
+    CONEXION("Cuenta y Config")
 }
 
 @Composable
 fun MoreScreen(
     filteredCuotas: List<Cuota>,
     diccionarios: List<DiccionarioItem>,
+    usuarios: List<ManagedUser>,
+    currentUser: UserProfile,
     meta: ApiMeta?,
     apiUrl: String,
     apiToken: String,
-    isAdminLoggedIn: Boolean,
     localReadOnly: Boolean,
     effectiveReadOnly: Boolean,
     biometricEnabled: Boolean,
@@ -81,21 +90,31 @@ fun MoreScreen(
     hasUpdateAvailable: Boolean,
     isCheckingUpdate: Boolean,
     isBusy: Boolean,
-    onRequestAdminLogin: () -> Unit,
-    onAdminLogout: () -> Unit,
+    onLogout: () -> Unit,
     onSaveConfig: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onSyncNow: () -> Unit,
+    onCopiedQuickCode: (String) -> Unit,
     onToggleLocalReadOnly: (Boolean) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onToggleHideAmounts: (Boolean) -> Unit,
     onToggleScreenSecure: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit,
-    onUpdateDict: (String, String, String, String, String) -> Unit
+    onUpdateDict: (String, String, String, String, String) -> Unit,
+    onRefreshUsers: () -> Unit,
+    onUpsertUser: (UpsertUserPayload) -> Unit,
+    onDeleteUser: (String) -> Unit
 ) {
-    val isConfigured = apiUrl.startsWith("https://") && apiToken.isNotBlank()
-    var activeSub by remember {
-        mutableStateOf(if (!isConfigured) MoreSubTab.CONEXION else MoreSubTab.CALENDARIO)
+    val visibleTabs = remember(currentUser.isAdmin) {
+        if (currentUser.isAdmin) {
+            listOf(MoreSubTab.CALENDARIO, MoreSubTab.USUARIOS, MoreSubTab.MANTENEDORES, MoreSubTab.CONEXION)
+        } else {
+            listOf(MoreSubTab.CALENDARIO, MoreSubTab.CONEXION)
+        }
+    }
+    var activeSub by remember(currentUser.isAdmin) { mutableStateOf(MoreSubTab.CALENDARIO) }
+    if (activeSub !in visibleTabs) {
+        activeSub = MoreSubTab.CALENDARIO
     }
 
     Column(
@@ -103,14 +122,14 @@ fun MoreScreen(
             .fillMaxSize()
             .background(BgPage)
     ) {
-        // Sub-tab switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            MoreSubTab.entries.forEach { tab ->
+            visibleTabs.forEach { tab ->
                 val sel = activeSub == tab
                 FilterChip(
                     selected = sel,
@@ -124,17 +143,26 @@ fun MoreScreen(
 
         when (activeSub) {
             MoreSubTab.CALENDARIO -> CalendarSubView(filteredCuotas, hideAmounts = hideAmounts)
+            MoreSubTab.USUARIOS -> UsersManagementSubView(
+                usuarios = usuarios,
+                diccionarios = diccionarios,
+                currentUserRut = currentUser.rut,
+                canEdit = !effectiveReadOnly && !isBusy,
+                isBusy = isBusy,
+                onRefreshUsers = onRefreshUsers,
+                onUpsertUser = onUpsertUser,
+                onDeleteUser = onDeleteUser
+            )
             MoreSubTab.MANTENEDORES -> MantenedoresSubView(
                 diccionarios = diccionarios,
                 canEdit = !effectiveReadOnly && !isBusy,
                 onUpdateDict = onUpdateDict
             )
             MoreSubTab.CONEXION -> ConnectionConfigSubView(
+                currentUser = currentUser,
                 meta = meta,
                 initialUrl = apiUrl,
                 initialToken = apiToken,
-                isConfigured = isConfigured,
-                isAdminLoggedIn = isAdminLoggedIn,
                 localReadOnly = localReadOnly,
                 biometricEnabled = biometricEnabled,
                 biometricAvailable = biometricAvailable,
@@ -146,11 +174,11 @@ fun MoreScreen(
                 hasUpdateAvailable = hasUpdateAvailable,
                 isCheckingUpdate = isCheckingUpdate,
                 isBusy = isBusy,
-                onRequestAdminLogin = onRequestAdminLogin,
-                onAdminLogout = onAdminLogout,
+                onLogout = onLogout,
                 onSaveConfig = onSaveConfig,
                 onTestConnection = onTestConnection,
                 onSyncNow = onSyncNow,
+                onCopiedQuickCode = onCopiedQuickCode,
                 onToggleLocalReadOnly = onToggleLocalReadOnly,
                 onToggleBiometric = onToggleBiometric,
                 onToggleHideAmounts = onToggleHideAmounts,
@@ -407,11 +435,10 @@ private fun DictEditDialog(
 
 @Composable
 private fun ConnectionConfigSubView(
+    currentUser: UserProfile,
     meta: ApiMeta?,
     initialUrl: String,
     initialToken: String,
-    isConfigured: Boolean,
-    isAdminLoggedIn: Boolean,
     localReadOnly: Boolean,
     biometricEnabled: Boolean,
     biometricAvailable: Boolean,
@@ -423,32 +450,33 @@ private fun ConnectionConfigSubView(
     hasUpdateAvailable: Boolean,
     isCheckingUpdate: Boolean,
     isBusy: Boolean,
-    onRequestAdminLogin: () -> Unit,
-    onAdminLogout: () -> Unit,
+    onLogout: () -> Unit,
     onSaveConfig: (String, String) -> Unit,
     onTestConnection: (String, String) -> Unit,
     onSyncNow: () -> Unit,
+    onCopiedQuickCode: (String) -> Unit,
     onToggleLocalReadOnly: (Boolean) -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onToggleHideAmounts: (Boolean) -> Unit,
     onToggleScreenSecure: (Boolean) -> Unit,
     onCheckUpdate: () -> Unit
 ) {
+    val clipboard = LocalClipboardManager.current
     var url by remember(initialUrl) { mutableStateOf(initialUrl) }
     var token by remember(initialToken) { mutableStateOf(initialToken) }
     var showToken by remember { mutableStateOf(false) }
-    val canEditConnection = !isConfigured || isAdminLoggedIn
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Sesión activa
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = CardSurface,
-                border = BorderStroke(1.dp, if (isAdminLoggedIn) StateAbonadoBorder else CardBorder),
+                border = BorderStroke(1.dp, if (currentUser.isAdmin) StateAbonadoBorder else CardBorder),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -457,117 +485,116 @@ private fun ConnectionConfigSubView(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Acceso Administrativo", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(currentUser.nombre, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextPrimary)
+                            Text("RUT / Usuario: ${currentUser.rut}", fontSize = 12.sp, color = TextSecondary)
+                        }
                         StatusPill(
-                            text = if (isAdminLoggedIn) "SESIÓN ACTIVA" else "SOLO CONSULTA",
-                            bg = if (isAdminLoggedIn) StateAbonadoBg else StateDefaultBg,
-                            fg = if (isAdminLoggedIn) StateAbonadoFg else TextSecondary,
-                            borderColor = if (isAdminLoggedIn) StateAbonadoBorder else CardBorder
+                            text = if (currentUser.isAdmin) "ADMIN" else "SOLO CONSULTA",
+                            bg = if (currentUser.isAdmin) StateAbonadoBg else StatePagadoBg,
+                            fg = if (currentUser.isAdmin) StateAbonadoFg else BrandSky,
+                            borderColor = if (currentUser.isAdmin) StateAbonadoBorder else StatePagadoBorder
                         )
                     }
                     Text(
-                        text = if (isAdminLoggedIn) {
-                            "Tienes permisos para registrar compras, editar cuotas, gestionar mantenedores y cambiar ajustes."
-                        } else {
-                            "La app inicia en modo Solo Consulta para evitar que otros usuarios modifiquen tus datos. Inicia sesión como administrador para habilitar cambios."
-                        },
+                        text = "Personas visibles: ${currentUser.personasSummary()}",
                         fontSize = 12.sp,
                         color = TextSecondary
                     )
-                    if (isAdminLoggedIn) {
-                        OutlinedButton(
-                            onClick = onAdminLogout,
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, StateAtrasadoBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Cerrar Sesión Admin (volver a Solo Consulta)", color = StateAtrasadoFg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    } else {
-                        Button(
-                            onClick = onRequestAdminLogin,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandSky),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Iniciar Sesión Administrativo", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
+                    OutlinedButton(
+                        onClick = onLogout,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, StateAtrasadoBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.Logout, contentDescription = null, tint = StateAtrasadoFg, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Cerrar Sesión / Cambiar Usuario", color = StateAtrasadoFg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
 
-        item {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = CardSurface,
-                border = BorderStroke(1.dp, CardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Conexión Google Sheets (Api.gs)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
-                    Text(
-                        if (canEditConnection) "Conecta primero tu copia Staging para probar sin riesgo. Luego podrás cambiar URL y Token a Producción."
-                        else "La conexión ya está configurada. Inicia sesión como administrador para modificar URL o Token.",
-                        fontSize = 12.sp,
-                        color = TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = url,
-                        onValueChange = { url = it },
-                        enabled = canEditConnection,
-                        label = { Text("URL Web App (/exec)") },
-                        placeholder = { Text("https://script.google.com/macros/s/.../exec", fontSize = 11.sp) },
-                        singleLine = true,
-                        colors = appTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = token,
-                        onValueChange = { token = it },
-                        enabled = canEditConnection,
-                        label = { Text("API_TOKEN") },
-                        placeholder = { Text("STC-...", fontSize = 12.sp) },
-                        singleLine = true,
-                        visualTransformation = if (showToken && canEditConnection) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            if (canEditConnection) {
+        // Conexión Google Sheets (solo ADMIN puede ver/editar URL, Token y copiar código rápido)
+        if (currentUser.isAdmin) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CardSurface,
+                    border = BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Conexión Google Sheets (Api.gs)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                        OutlinedTextField(
+                            value = url,
+                            onValueChange = { url = it },
+                            label = { Text("URL Web App (/exec)") },
+                            placeholder = { Text("https://script.google.com/macros/s/.../exec", fontSize = 11.sp) },
+                            singleLine = true,
+                            colors = appTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = token,
+                            onValueChange = { token = it },
+                            label = { Text("API_TOKEN") },
+                            placeholder = { Text("STC-...", fontSize = 12.sp) },
+                            singleLine = true,
+                            visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
                                 TextButton(onClick = { showToken = !showToken }) {
                                     Text(if (showToken) "Ocultar" else "Ver", fontSize = 11.sp, color = BrandSky)
                                 }
-                            }
-                        },
-                        colors = appTextFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                            },
+                            colors = appTextFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = {
-                                if (canEditConnection) onSaveConfig(url.trim(), token.trim())
-                                onTestConnection(url.trim(), token.trim())
-                            },
-                            enabled = !isBusy,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Probar", fontSize = 12.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSaveConfig(url.trim(), token.trim())
+                                    onTestConnection(url.trim(), token.trim())
+                                },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.CloudDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Probar", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = {
+                                    onSaveConfig(url.trim(), token.trim())
+                                    onSyncNow()
+                                },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(containerColor = BrandSky),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Guardar y Sync", fontSize = 12.sp, color = Color.White)
+                            }
                         }
-                        Button(
-                            onClick = {
-                                if (canEditConnection) onSaveConfig(url.trim(), token.trim())
-                                onSyncNow()
-                            },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(containerColor = BrandSky),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (canEditConnection) "Guardar y Sync" else "Sincronizar", fontSize = 12.sp, color = Color.White)
+
+                        if (url.trim().startsWith("https://") && token.trim().isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    val code = ConnectionCodeHelper.encode(url.trim(), token.trim())
+                                    clipboard.setText(AnnotatedString(code))
+                                    onCopiedQuickCode("Código STC1 copiado. Pégalo en el teléfono del nuevo usuario.")
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = BrandSky, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Copiar Código de Conexión Rápida (STC1)", fontSize = 12.sp, color = BrandSky, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -592,16 +619,19 @@ private fun ConnectionConfigSubView(
                             fontWeight = FontWeight.SemiBold,
                             color = if (meta.readOnly) BrandSky else StateAbonadoFg
                         )
-                        Text(
-                            "Registros: ${meta.totalCompras} compras • ${meta.totalCuotas} cuotas • ${meta.totalDiccionarios} diccionarios",
-                            fontSize = 12.sp,
-                            color = TextMuted
-                        )
+                        if (currentUser.isAdmin) {
+                            Text(
+                                "Registros: ${meta.totalCompras} compras • ${meta.totalCuotas} cuotas • ${meta.totalUsuarios} usuarios",
+                                fontSize = 12.sp,
+                                color = TextMuted
+                            )
+                        }
                     }
                 }
             }
         }
 
+        // Seguridad y Protección
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -610,22 +640,23 @@ private fun ConnectionConfigSubView(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Seguridad y Protección", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
+                    Text("Seguridad y Privacidad", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextPrimary)
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Modo Solo Lectura (App)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                            Text("Oculta botones de crear, editar y eliminar en esta app para evitar cambios accidentales.", fontSize = 11.sp, color = TextMuted)
+                    if (currentUser.isAdmin) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Modo Solo Lectura (App)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                                Text("Oculta botones de crear, editar y eliminar en esta app para evitar cambios accidentales.", fontSize = 11.sp, color = TextMuted)
+                            }
+                            Switch(
+                                checked = localReadOnly,
+                                onCheckedChange = onToggleLocalReadOnly
+                            )
                         }
-                        Switch(
-                            checked = localReadOnly,
-                            enabled = isAdminLoggedIn,
-                            onCheckedChange = onToggleLocalReadOnly
-                        )
                     }
 
                     Row(
@@ -636,7 +667,7 @@ private fun ConnectionConfigSubView(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Bloqueo con Huella / PIN", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
                             Text(
-                                if (biometricAvailable) "Solicita huella, rostro o PIN al abrir y al volver tras 15s (cierra sesión Admin)."
+                                if (biometricAvailable) "Solicita huella, rostro o PIN al abrir y al volver tras 15s."
                                 else "Dispositivo sin biometría/PIN configurado.",
                                 fontSize = 11.sp,
                                 color = TextMuted
@@ -644,7 +675,7 @@ private fun ConnectionConfigSubView(
                         }
                         Switch(
                             checked = biometricEnabled,
-                            enabled = biometricAvailable && isAdminLoggedIn,
+                            enabled = biometricAvailable,
                             onCheckedChange = onToggleBiometric
                         )
                     }
@@ -671,11 +702,10 @@ private fun ConnectionConfigSubView(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Proteger Pantalla (Apps Recientes)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary)
-                            Text("Bloquea capturas de pantalla y oculta los montos en la vista de aplicaciones recientes.", fontSize = 11.sp, color = TextMuted)
+                            Text("Bloquea capturas de pantalla y oculta montos en aplicaciones recientes.", fontSize = 11.sp, color = TextMuted)
                         }
                         Switch(
                             checked = screenSecureEnabled,
-                            enabled = isAdminLoggedIn,
                             onCheckedChange = onToggleScreenSecure
                         )
                     }
@@ -683,6 +713,7 @@ private fun ConnectionConfigSubView(
             }
         }
 
+        // Versión y Actualizaciones
         item {
             Surface(
                 shape = RoundedCornerShape(16.dp),

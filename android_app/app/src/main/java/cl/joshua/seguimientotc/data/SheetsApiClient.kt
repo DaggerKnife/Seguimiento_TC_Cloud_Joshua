@@ -9,10 +9,16 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
-class SheetsApiException(message: String) : Exception(message)
+class SheetsApiException(
+    message: String,
+    val code: String = ""
+) : Exception(message) {
+    val isSessionInvalid: Boolean
+        get() = code.equals("SESSION_INVALID", ignoreCase = true)
+}
 
 /**
- * Cliente HTTP nativo para Google Apps Script Web App (Api.gs).
+ * Cliente HTTP nativo para Google Apps Script Web App (Api.gs v2.0).
  * Maneja correctamente el protocolo oficial de Apps Script:
  * POST inicial -> 302 Redirect -> GET a script.googleusercontent.com/macros/echo.
  */
@@ -22,14 +28,36 @@ object SheetsApiClient {
     private const val READ_TIMEOUT_MS = 50_000
 
     fun ping(url: String, token: String): ApiMeta {
-        val resp = postAction(url, token, "ping", JSONObject())
+        val resp = postAction(url, token, "", "ping", JSONObject())
         val data = resp.optJSONObject("data")
             ?: throw SheetsApiException("Respuesta de ping sin metadatos.")
         return parseMeta(data)
     }
 
-    fun fetchAppData(url: String, token: String): AppSnapshot {
-        val resp = postAction(url, token, "getAppData", JSONObject())
+    fun login(url: String, token: String, rut: String, password: String): LoginResult {
+        val payload = JSONObject().apply {
+            put("rut", rut.trim())
+            put("password", password)
+        }
+        val resp = postAction(url, token, "", "login", payload)
+        val data = resp.optJSONObject("data")
+            ?: throw SheetsApiException("Respuesta de login incompleta.")
+        val sessionToken = data.optString("sessionToken", "").trim()
+        val userObj = data.optJSONObject("user")
+            ?: throw SheetsApiException("No se recibió el perfil del usuario.")
+        if (sessionToken.isBlank()) {
+            throw SheetsApiException("El servidor no devolvió un token de sesión. Verifica que actualizaste Api.gs a v2.0.")
+        }
+        val meta = data.optJSONObject("meta")?.let { parseMeta(it) }
+        return LoginResult(
+            sessionToken = sessionToken,
+            user = parseUserProfile(userObj),
+            meta = meta
+        )
+    }
+
+    fun fetchAppData(url: String, token: String, sessionToken: String): AppSnapshot {
+        val resp = postAction(url, token, sessionToken, "getAppData", JSONObject())
         val data = resp.optJSONObject("data")
             ?: throw SheetsApiException("La API no devolvió datos.")
 
@@ -37,17 +65,60 @@ object SheetsApiClient {
         val cuotas = parseCuotas(data.optJSONArray("cuotas"))
         val dicts = parseDiccionarios(data.optJSONArray("diccionarios"))
         val meta = data.optJSONObject("meta")?.let { parseMeta(it) }
+        val user = data.optJSONObject("user")?.let { parseUserProfile(it) }
 
         return AppSnapshot(
             compras = compras,
             cuotas = cuotas,
             diccionarios = dicts,
             meta = meta,
+            user = user,
             lastSyncMillis = System.currentTimeMillis()
         )
     }
 
-    fun registrarCompra(url: String, token: String, req: CreateCompraPayload): String {
+    fun fetchUsuarios(url: String, token: String, sessionToken: String): List<ManagedUser> {
+        val resp = postAction(url, token, sessionToken, "getUsuarios", JSONObject())
+        val data = resp.optJSONObject("data")
+        return parseManagedUsers(data?.optJSONArray("usuarios"))
+    }
+
+    fun upsertUsuario(
+        url: String,
+        token: String,
+        sessionToken: String,
+        req: UpsertUserPayload
+    ): List<ManagedUser> {
+        val personasArr = JSONArray()
+        req.personasPermitidas.forEach { personasArr.put(it) }
+        val payload = JSONObject().apply {
+            put("originalRut", req.originalRut)
+            put("rut", req.rut)
+            put("nombre", req.nombre)
+            put("password", req.password)
+            put("rol", req.rol)
+            put("personasPermitidas", personasArr)
+            put("habilitado", req.habilitado)
+            put("notas", req.notas)
+        }
+        val resp = postAction(url, token, sessionToken, "upsertUsuario", payload)
+        val data = resp.optJSONObject("data")
+        return parseManagedUsers(data?.optJSONArray("usuarios"))
+    }
+
+    fun deleteUsuario(
+        url: String,
+        token: String,
+        sessionToken: String,
+        rut: String
+    ): List<ManagedUser> {
+        val payload = JSONObject().put("rut", rut)
+        val resp = postAction(url, token, sessionToken, "deleteUsuario", payload)
+        val data = resp.optJSONObject("data")
+        return parseManagedUsers(data?.optJSONArray("usuarios"))
+    }
+
+    fun registrarCompra(url: String, token: String, sessionToken: String, req: CreateCompraPayload): String {
         val payload = JSONObject().apply {
             put("nombre", req.nombre)
             put("monto", req.monto)
@@ -61,11 +132,16 @@ object SheetsApiClient {
             put("ubicacion", req.ubicacion)
             put("tipo", req.tipo)
         }
-        val resp = postAction(url, token, "registrarCompra", payload)
+        val resp = postAction(url, token, sessionToken, "registrarCompra", payload)
         return resp.optString("message", "Compra guardada")
     }
 
-    fun registrarCompraMultiple(url: String, token: String, items: List<CreateCompraPayload>): String {
+    fun registrarCompraMultiple(
+        url: String,
+        token: String,
+        sessionToken: String,
+        items: List<CreateCompraPayload>
+    ): String {
         val arr = JSONArray()
         for (req in items) {
             arr.put(
@@ -85,20 +161,32 @@ object SheetsApiClient {
             )
         }
         val payload = JSONObject().put("compras", arr)
-        val resp = postAction(url, token, "registrarCompraMultiple", payload)
+        val resp = postAction(url, token, sessionToken, "registrarCompraMultiple", payload)
         return resp.optString("message", "Compras divididas guardadas")
     }
 
-    fun updateCuotaStatus(url: String, token: String, cuotaId: String, newStatus: String): String {
+    fun updateCuotaStatus(
+        url: String,
+        token: String,
+        sessionToken: String,
+        cuotaId: String,
+        newStatus: String
+    ): String {
         val payload = JSONObject().apply {
             put("cuotaId", cuotaId)
             put("newStatus", newStatus)
         }
-        val resp = postAction(url, token, "updateCuotaStatus", payload)
+        val resp = postAction(url, token, sessionToken, "updateCuotaStatus", payload)
         return resp.optString("message", "Estado actualizado")
     }
 
-    fun updateCuota(url: String, token: String, cuotaId: String, req: UpdateCuotaPayload): String {
+    fun updateCuota(
+        url: String,
+        token: String,
+        sessionToken: String,
+        cuotaId: String,
+        req: UpdateCuotaPayload
+    ): String {
         val datos = JSONObject().apply {
             put("fechaVencimiento", req.fechaVencimiento)
             put("monto", req.monto)
@@ -108,17 +196,23 @@ object SheetsApiClient {
             put("cuotaId", cuotaId)
             put("datos", datos)
         }
-        val resp = postAction(url, token, "updateCuota", payload)
+        val resp = postAction(url, token, sessionToken, "updateCuota", payload)
         return resp.optString("message", "Cuota actualizada")
     }
 
-    fun deleteCuota(url: String, token: String, cuotaId: String): String {
+    fun deleteCuota(url: String, token: String, sessionToken: String, cuotaId: String): String {
         val payload = JSONObject().put("cuotaId", cuotaId)
-        val resp = postAction(url, token, "deleteCuota", payload)
+        val resp = postAction(url, token, sessionToken, "deleteCuota", payload)
         return resp.optString("message", "Cuota eliminada")
     }
 
-    fun updateCompra(url: String, token: String, compraId: String, req: UpdateCompraPayload): String {
+    fun updateCompra(
+        url: String,
+        token: String,
+        sessionToken: String,
+        compraId: String,
+        req: UpdateCompraPayload
+    ): String {
         val datos = JSONObject().apply {
             put("nombre", req.nombre)
             put("fecha", req.fecha)
@@ -133,19 +227,20 @@ object SheetsApiClient {
             put("compraId", compraId)
             put("datos", datos)
         }
-        val resp = postAction(url, token, "updateCompra", payload)
+        val resp = postAction(url, token, sessionToken, "updateCompra", payload)
         return resp.optString("message", "Compra actualizada")
     }
 
-    fun deleteCompra(url: String, token: String, compraId: String): String {
+    fun deleteCompra(url: String, token: String, sessionToken: String, compraId: String): String {
         val payload = JSONObject().put("compraId", compraId)
-        val resp = postAction(url, token, "deleteCompra", payload)
+        val resp = postAction(url, token, sessionToken, "deleteCompra", payload)
         return resp.optString("message", "Compra y cuotas eliminadas")
     }
 
     fun updateDiccionario(
         url: String,
         token: String,
+        sessionToken: String,
         id: String,
         tipo: String,
         valor: String,
@@ -159,7 +254,7 @@ object SheetsApiClient {
             put("habilitado", habilitado)
             put("icono", icono)
         }
-        val resp = postAction(url, token, "updateDiccionario", payload)
+        val resp = postAction(url, token, sessionToken, "updateDiccionario", payload)
         val data = resp.optJSONObject("data")
         return parseDiccionarios(data?.optJSONArray("diccionarios"))
     }
@@ -167,6 +262,7 @@ object SheetsApiClient {
     private fun postAction(
         rawUrl: String,
         token: String,
+        sessionToken: String,
         action: String,
         payload: JSONObject
     ): JSONObject {
@@ -181,6 +277,7 @@ object SheetsApiClient {
 
         val body = JSONObject().apply {
             put("token", cleanToken)
+            if (sessionToken.isNotBlank()) put("sessionToken", sessionToken.trim())
             put("action", action)
             put("payload", payload)
         }.toString()
@@ -198,7 +295,10 @@ object SheetsApiClient {
             throw SheetsApiException("Respuesta JSON inválida del servidor: ${e.message}")
         }
         if (!json.optBoolean("ok", false)) {
-            throw SheetsApiException(json.optString("error", "Error desconocido del servidor."))
+            throw SheetsApiException(
+                message = json.optString("error", "Error desconocido del servidor."),
+                code = json.optString("code", "")
+            )
         }
         return json
     }
@@ -259,8 +359,50 @@ object SheetsApiClient {
         serverTime = obj.optString("serverTime", ""),
         totalCompras = obj.optInt("totalCompras", 0),
         totalCuotas = obj.optInt("totalCuotas", 0),
-        totalDiccionarios = obj.optInt("totalDiccionarios", 0)
+        totalDiccionarios = obj.optInt("totalDiccionarios", 0),
+        totalUsuarios = obj.optInt("totalUsuarios", 0)
     )
+
+    private fun parseStringList(arr: JSONArray?): List<String> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i, "").trim()
+            if (s.isNotEmpty()) out.add(s)
+        }
+        return out
+    }
+
+    private fun parseUserProfile(obj: JSONObject): UserProfile = UserProfile(
+        rut = obj.optString("rut", ""),
+        nombre = obj.optString("nombre", ""),
+        rol = obj.optString("rol", "CONSULTA"),
+        personasPermitidas = parseStringList(obj.optJSONArray("personasPermitidas")),
+        habilitado = obj.optBoolean("habilitado", true),
+        notas = obj.optString("notas", "")
+    )
+
+    private fun parseManagedUsers(arr: JSONArray?): List<ManagedUser> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<ManagedUser>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val rut = o.optString("rut", "").trim()
+            if (rut.isEmpty()) continue
+            out.add(
+                ManagedUser(
+                    rut = rut,
+                    nombre = o.optString("nombre", rut),
+                    rol = o.optString("rol", "CONSULTA"),
+                    personasPermitidas = parseStringList(o.optJSONArray("personasPermitidas")),
+                    habilitado = o.optString("habilitado", "Si"),
+                    notas = o.optString("notas", ""),
+                    hasPassword = o.optBoolean("hasPassword", true)
+                )
+            )
+        }
+        return out
+    }
 
     private fun parseCompras(arr: JSONArray?): List<Compra> {
         if (arr == null) return emptyList()

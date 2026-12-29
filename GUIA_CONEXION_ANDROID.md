@@ -1,60 +1,56 @@
-# Guía de Conexión Segura: Seguimiento TC (Android ↔ Google Sheets)
+# Guía de Conexión Segura: Seguimiento TC v1.3 (Android ↔ Google Sheets Multiusuario)
 
-Esta guía te permite conectar la app Android **primero contra tu copia Staging** sin modificar una sola línea de `Code.gs`, `Index.html` ni de la estructura del Google Sheet.
-
----
-
-## Paso 1: Instalar `Api.gs` en la COPIA (Staging)
-
-1. Abre tu **copia del Google Sheet** (Staging).
-2. Ve a **Extensiones → Apps Script**.
-3. En el panel izquierdo (Archivos), haz clic en **`+` → Secuencia de comandos** y nómbralo **`Api`** (quedará `Api.gs`).
-4. Borra el contenido vacío y pega el código completo de `Api.gs` de este repositorio.
-5. Guarda (**Ctrl + S**).
-   > **Nota:** NO necesitas modificar `Code.gs` ni `Index.html`. Todo funciona por separado a través de `doPost(e)`.
+Esta guía te permite conectar la app Android **primero contra tu copia Staging** sin modificar una sola línea de `Code.gs`, `Index.html` ni la estructura de `Compras`, `Cuotas_Pagos` y `Diccionarios`. `Api.gs` v2.0 crea automáticamente una pestaña independiente **`Usuarios`** para gestionar accesos por RUT y permisos por persona.
 
 ---
 
-## Paso 2: Generar Token y Verificar Planilla Enlazada
+## Paso 1: Actualizar `Api.gs` en la COPIA (Staging)
 
-1. En la barra superior del editor de Apps Script, selecciona la función **`configurarApiStaging`** y haz clic en **Ejecutar**.
-2. La primera vez te pedirá autorizar permisos de Google Sheets (normal en tu propia cuenta).
-3. Abre el **Registro de ejecución** (abajo) y copia el **`API_TOKEN`** generado (ej. `STC-A1B2C3...`).
-   - Verifica en el log que **Planilla conectada** muestre el nombre exacto de tu **copia Staging**.
-
----
-
-## Paso 3: Publicar el Web App de Staging
-
-1. Arriba a la derecha, clic en **Implementar → Nueva implementación**.
-2. Tipo: **Aplicación web**.
-3. Configuración:
-   - **Descripción:** `API Android Staging v1.0`
-   - **Ejecutar como:** `Yo` (tu cuenta de Google)
-   - **Quién tiene acceso:** `Cualquier persona` *(necesario para que Android pueda enviar POST sin OAuth web; la seguridad la garantiza el `API_TOKEN` obligatorio en cada petición)*.
-4. Clic en **Implementar** y copia la **URL de la aplicación web** (termina en `/exec`).
+1. Abre tu **copia del Google Sheet (Staging)** → **Extensiones → Apps Script**.
+2. Abre el archivo **`Api.gs`** (o créalo con **`+` → Secuencia de comandos → `Api`**) y pega el código completo de `Api.gs` v2.0 de este repositorio → **Guardar (Ctrl + S)**.
+3. Selecciona la función **`configurarApiStaging`** y haz clic en **Ejecutar**.
+   - Esto verifica la planilla conectada, conserva tu `API_TOKEN` y crea la pestaña **`Usuarios`** con 2 filas plantilla (`admin` y un RUT de ejemplo).
+4. **Publicar nueva versión del Web App** (importante cada vez que actualices `Api.gs`):
+   - Clic en **Implementar → Gestionar implementaciones → ícono de lápiz (Editar)** → **Versión: Nueva versión** → **Implementar**.
+   - *(Así mantienes EXACTAMENTE la misma URL `/exec` y el mismo `API_TOKEN` sin tener que cambiar nada).*
 
 ---
 
-## Paso 4: Conectar la App Android en Staging
+## Paso 2: Configurar tus Usuarios Iniciales en la pestaña `Usuarios`
 
-1. Instala `SeguimientoTC-v1.0.apk` en tu celular.
-2. Abre la app → pestaña **Más / Config** → **Conexión Google Sheets**.
-3. Pega la **URL `/exec`** de Staging y el **`API_TOKEN`**.
-4. Toca **Probar conexión** (verás el nombre de tu hoja Staging y conteo de compras/cuotas) y luego **Sincronizar ahora**.
-5. Realiza pruebas completas en Staging:
-   - Compara los 6 KPIs con tu Dashboard web.
-   - Cambia el estado de una cuota (`PENDIENTE` → `PAGADO` y de vuelta).
-   - Registra una compra con cuotas y un pago dividido.
-   - Edita y elimina esa compra de prueba y verifica en el Sheet que todo quedó limpio.
+Abre la pestaña **`Usuarios`** en tu Google Sheet (solo tú tienes acceso a esa planilla privada):
+
+| RUT | Nombre | Password | Rol | Personas_Permitidas | Habilitado | Notas |
+|---|---|---|---|---|---|---|
+| `admin` | `Administrador` | *(tu clave)* | `ADMIN` | `*` | `Si` | Acceso total y gestión de usuarios |
+| `19219952-2` *(tu RUT)* | `Joshua` | *(la misma clave)* | `CONSULTA` | `Casa, Joshua, Boda Joshua` | `Si` | Solo lectura |
+
+- **Formato de RUT flexible:** Puedes escribir con o sin puntos/guion (`19.219.952-2`, `19219952-2` o `192199522`); `Api.gs` normaliza automáticamente al iniciar sesión.
+- **Claves:** Puedes escribir la clave directo en el Sheet o crear/editar usuarios desde la app Android como **`admin` → Más → Usuarios** (desde la app se guarda automáticamente hasheada como `sha256:...`). También puedes ejecutar **`hashearPasswordsUsuarios()`** en Apps Script si deseas hashear las claves escritas a mano.
 
 ---
 
-## Paso 5: Paso Seguro a Producción (cuando Staging esté 100% aprobado)
+## Paso 3: Ingresar desde la App Android (`SeguimientoTC-v1.3.0.apk`)
 
-1. En tu Google Sheet **real (Producción)** → **Extensiones → Apps Script** → agrega el mismo archivo **`Api.gs`**.
-2. Ejecuta **`configurarApiSoloLectura()`** (esto activa `API_READ_ONLY = true` para proteger tus datos).
-3. Crea una **Nueva implementación** (o actualiza la implementación existente) y copia la URL `/exec` y el `API_TOKEN` de Producción.
-4. Conecta la App Android a Producción y valida que todos los KPIs, meses, bancos y personas coincidan **peso a peso** con tu Dashboard web.
-5. Solo cuando estés 100% conforme, ejecuta **`habilitarEscrituraApi()`** en el editor de Apps Script de Producción.
-6. *(Reversible en 1 segundo: si alguna vez quieres congelar escritura, vuelve a ejecutar `configurarApiSoloLectura()` o borra `Api.gs`.)*
+1. Instala **`SeguimientoTC-v1.3.0.apk`** (si vienes de `v1.1` Debug, desinstala `v1.1` por esta única vez; desde `v1.2+` Release todas las actualizaciones se instalan encima).
+2. Al abrir te pedirá **Huella / Rostro / PIN**.
+3. En la pantalla de Login:
+   - Si es primera vez, configura tu URL `/exec` y `API_TOKEN` (o pega un **Código de Conexión Rápida `STC1:...`**).
+   - Ingresa con **`admin`** (para crear más usuarios en *Más → Usuarios* y probar edición) o con tu **RUT** (para validar que solo ves `Casa, Joshua, Boda Joshua` en modo **Solo Consulta**).
+
+### Cómo onboardear a familiares (Abuelita, Tía Lore, etc.) en 1 minuto
+1. Como **`admin`**, ve a **Más → Usuarios → `+ Nuevo Usuario`**:
+   - Ingresa su **RUT**, **Nombre**, **Contraseña**, Rol **`CONSULTA`**, y marca con 1 toque las **Personas que puede ver** (ej. `Casa Abuelita` + `Abuelita`, o `Casa Abuelita` + `Tía Lore`).
+2. Ve a **Más → Cuenta y Config** y toca **Copiar Código de Conexión Rápida (`STC1`)**.
+3. En el teléfono del familiar, instala el APK, pega el código `STC1:...` en el Login, e ingresa su **RUT + Contraseña**.
+   - El servidor filtra en origen: **jamás se descargan a su teléfono los gastos de otras personas**, no puede modificar nada, ni puede ver la URL o Token.
+
+---
+
+## Paso 4: Paso Seguro a Producción (cuando Staging esté 100% aprobado)
+
+1. En tu Google Sheet **real (Producción)** → **Extensiones → Apps Script** → agrega **`Api.gs`** v2.0.
+2. Ejecuta **`configurarApiSoloLectura()`** (`API_READ_ONLY = true`, crea pestaña `Usuarios` sin tocar tus datos).
+3. Copia tus usuarios en la pestaña **`Usuarios`** de Producción y publica el Web App (`/exec`).
+4. Conecta la App Android a Producción y valida que todos los KPIs y filtros por usuario calcen **peso a peso**.
+5. Solo cuando estés 100% conforme, ejecuta **`habilitarEscrituraApi()`** en Producción.

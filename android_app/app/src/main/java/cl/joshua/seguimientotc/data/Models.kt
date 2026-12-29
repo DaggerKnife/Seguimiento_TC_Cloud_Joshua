@@ -50,7 +50,59 @@ data class ApiMeta(
     val serverTime: String = "",
     val totalCompras: Int = 0,
     val totalCuotas: Int = 0,
-    val totalDiccionarios: Int = 0
+    val totalDiccionarios: Int = 0,
+    val totalUsuarios: Int = 0
+)
+
+data class UserProfile(
+    val rut: String,
+    val nombre: String,
+    val rol: String,
+    val personasPermitidas: List<String> = emptyList(),
+    val habilitado: Boolean = true,
+    val notas: String = ""
+) {
+    val isAdmin: Boolean
+        get() = rol.equals("ADMIN", ignoreCase = true)
+
+    fun personasSummary(): String {
+        if (isAdmin || personasPermitidas.any { it == "*" || it.equals("TODOS", ignoreCase = true) }) {
+            return "Todas las personas"
+        }
+        return personasPermitidas.joinToString(", ").ifBlank { "Sin personas asignadas" }
+    }
+}
+
+data class ManagedUser(
+    val rut: String,
+    val nombre: String,
+    val rol: String,
+    val personasPermitidas: List<String> = emptyList(),
+    val habilitado: String = "Si",
+    val notas: String = "",
+    val hasPassword: Boolean = true
+) {
+    val isAdmin: Boolean
+        get() = rol.equals("ADMIN", ignoreCase = true)
+    val isEnabled: Boolean
+        get() = habilitado.equals("Si", ignoreCase = true) || habilitado.equals("Sí", ignoreCase = true)
+}
+
+data class LoginResult(
+    val sessionToken: String,
+    val user: UserProfile,
+    val meta: ApiMeta? = null
+)
+
+data class UpsertUserPayload(
+    val originalRut: String = "",
+    val rut: String,
+    val nombre: String,
+    val password: String,
+    val rol: String,
+    val personasPermitidas: List<String>,
+    val habilitado: String,
+    val notas: String
 )
 
 data class AppSnapshot(
@@ -58,6 +110,7 @@ data class AppSnapshot(
     val cuotas: List<Cuota> = emptyList(),
     val diccionarios: List<DiccionarioItem> = emptyList(),
     val meta: ApiMeta? = null,
+    val user: UserProfile? = null,
     val lastSyncMillis: Long = 0L
 )
 

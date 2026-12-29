@@ -22,12 +22,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Dashboard
-import androidx.compose.material.icons.rounded.Fingerprint
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -43,8 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -64,7 +61,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -72,7 +69,10 @@ import androidx.fragment.app.FragmentActivity
 import cl.joshua.seguimientotc.data.AppSnapshot
 import cl.joshua.seguimientotc.data.GlobalFilter
 import cl.joshua.seguimientotc.data.LocalCacheDb
+import cl.joshua.seguimientotc.data.ManagedUser
 import cl.joshua.seguimientotc.data.SheetsApiClient
+import cl.joshua.seguimientotc.data.SheetsApiException
+import cl.joshua.seguimientotc.data.UserProfile
 import cl.joshua.seguimientotc.domain.FinanceCalculator
 import cl.joshua.seguimientotc.ui.AppLightColors
 import cl.joshua.seguimientotc.ui.BgPage
@@ -83,19 +83,18 @@ import cl.joshua.seguimientotc.ui.CardSurface
 import cl.joshua.seguimientotc.ui.ComprasScreen
 import cl.joshua.seguimientotc.ui.CuotasScreen
 import cl.joshua.seguimientotc.ui.DashboardScreen
+import cl.joshua.seguimientotc.ui.LoginScreen
 import cl.joshua.seguimientotc.ui.MoreScreen
 import cl.joshua.seguimientotc.ui.StateAbonadoBg
 import cl.joshua.seguimientotc.ui.StateAbonadoBorder
 import cl.joshua.seguimientotc.ui.StateAbonadoFg
 import cl.joshua.seguimientotc.ui.StateAtrasadoFg
-import cl.joshua.seguimientotc.ui.StateDefaultBg
 import cl.joshua.seguimientotc.ui.StatePagadoBg
+import cl.joshua.seguimientotc.ui.StatePagadoBorder
 import cl.joshua.seguimientotc.ui.TextMuted
 import cl.joshua.seguimientotc.ui.TextPrimary
 import cl.joshua.seguimientotc.ui.TextSecondary
 import cl.joshua.seguimientotc.ui.UpdateAvailableDialog
-import cl.joshua.seguimientotc.ui.appTextFieldColors
-import cl.joshua.seguimientotc.util.AdminAuthHelper
 import cl.joshua.seguimientotc.util.BiometricHelper
 import cl.joshua.seguimientotc.util.PrefsHelper
 import cl.joshua.seguimientotc.util.ReleaseManifest
@@ -118,7 +117,6 @@ class MainActivity : FragmentActivity() {
     private var lastBackgroundMillis: Long = 0L
     private var isAuthenticating: Boolean = false
     private val isUnlockedState = mutableStateOf(true)
-    private val isAdminLoggedInState = mutableStateOf(false)
     private val biometricErrorState = mutableStateOf<String?>(null)
 
     fun applyScreenSecurityFlag(enabled: Boolean) {
@@ -135,15 +133,12 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Ensure crisp dark icons on light status/navigation bars (Android 14/15/16 One UI)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = true
             isAppearanceLightNavigationBars = true
         }
 
-        // Proteger pantalla en Apps Recientes / capturas según preferencia (activo por defecto)
         applyScreenSecurityFlag(PrefsHelper.isScreenSecureEnabled(this))
-
         cacheDb = LocalCacheDb(applicationContext)
 
         if (PrefsHelper.isBiometricEnabled(this) && BiometricHelper.canAuthenticate(this)) {
@@ -167,11 +162,9 @@ class MainActivity : FragmentActivity() {
                         onUnlockClick = { promptBiometric() }
                     )
                 } else {
-                    SeguimientoTcApp(
+                    RootAppContainer(
                         activity = this,
                         cacheDb = cacheDb,
-                        isAdminLoggedIn = isAdminLoggedInState.value,
-                        onAdminLoginStateChange = { isAdminLoggedInState.value = it },
                         onApplyScreenSecure = { applyScreenSecurityFlag(it) }
                     )
                 }
@@ -181,7 +174,6 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Guarda anti-loop: no registrar timestamp mientras el prompt biométrico/PIN del sistema está activo
         if (!isAuthenticating && isUnlockedState.value) {
             lastBackgroundMillis = System.currentTimeMillis()
         }
@@ -193,8 +185,6 @@ class MainActivity : FragmentActivity() {
         if (bioEnabled && !isAuthenticating && isUnlockedState.value && lastBackgroundMillis > 0L) {
             val elapsed = System.currentTimeMillis() - lastBackgroundMillis
             if (elapsed > 15_000L) {
-                // Re-bloquear y cerrar sesión administrativa automáticamente
-                isAdminLoggedInState.value = false
                 isUnlockedState.value = false
             }
         }
@@ -221,11 +211,124 @@ class MainActivity : FragmentActivity() {
 }
 
 @Composable
+private fun RootAppContainer(
+    activity: FragmentActivity,
+    cacheDb: LocalCacheDb,
+    onApplyScreenSecure: (Boolean) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var apiUrl by remember { mutableStateOf(PrefsHelper.getApiUrl(activity)) }
+    var apiToken by remember { mutableStateOf(PrefsHelper.getApiToken(activity)) }
+    var sessionToken by remember { mutableStateOf(PrefsHelper.getSessionToken(activity)) }
+    var currentUser by remember { mutableStateOf(PrefsHelper.getSavedUser(activity)) }
+
+    var isLoginBusy by remember { mutableStateOf(false) }
+    var loginError by remember { mutableStateOf<String?>(null) }
+    var loginInfo by remember { mutableStateOf<String?>(null) }
+
+    fun handleLogout(reasonMessage: String? = null) {
+        scope.launch {
+            withContext(Dispatchers.IO) { cacheDb.clearAll() }
+            PrefsHelper.clearSession(activity)
+            sessionToken = ""
+            currentUser = null
+            loginError = reasonMessage
+            loginInfo = if (reasonMessage == null) "Sesión cerrada correctamente." else null
+        }
+    }
+
+    if (currentUser == null || sessionToken.isBlank()) {
+        LoginScreen(
+            initialUrl = apiUrl,
+            initialToken = apiToken,
+            appVersionName = BuildConfig.VERSION_NAME,
+            isBusy = isLoginBusy,
+            errorMessage = loginError,
+            infoMessage = loginInfo,
+            onSaveConnection = { newUrl, newTok ->
+                apiUrl = newUrl
+                apiToken = newTok
+                PrefsHelper.setApiUrl(activity, newUrl)
+                PrefsHelper.setApiToken(activity, newTok)
+            },
+            onTestConnection = { testUrl, testTok ->
+                scope.launch {
+                    isLoginBusy = true
+                    loginError = null
+                    loginInfo = null
+                    try {
+                        val meta = withContext(Dispatchers.IO) {
+                            SheetsApiClient.ping(testUrl, testTok)
+                        }
+                        loginInfo = "Conectado a '${meta.sheetName}' (${meta.env}). Ahora ingresa tu RUT y contraseña."
+                    } catch (e: Exception) {
+                        loginError = e.message ?: "Error al probar conexión"
+                    } finally {
+                        isLoginBusy = false
+                    }
+                }
+            },
+            onLogin = { loginUrl, loginTok, rut, pass ->
+                scope.launch {
+                    isLoginBusy = true
+                    loginError = null
+                    loginInfo = null
+                    try {
+                        val result = withContext(Dispatchers.IO) {
+                            // Limpiar caché de usuario anterior antes de iniciar nueva sesión
+                            cacheDb.clearAll()
+                            SheetsApiClient.login(loginUrl, loginTok, rut, pass)
+                        }
+                        apiUrl = loginUrl
+                        apiToken = loginTok
+                        PrefsHelper.setApiUrl(activity, loginUrl)
+                        PrefsHelper.setApiToken(activity, loginTok)
+                        PrefsHelper.saveSession(activity, result.sessionToken, result.user)
+                        sessionToken = result.sessionToken
+                        currentUser = result.user
+                    } catch (e: Exception) {
+                        loginError = e.message ?: "No se pudo iniciar sesión"
+                    } finally {
+                        isLoginBusy = false
+                    }
+                }
+            }
+        )
+    } else {
+        SeguimientoTcApp(
+            activity = activity,
+            cacheDb = cacheDb,
+            apiUrl = apiUrl,
+            apiToken = apiToken,
+            sessionToken = sessionToken,
+            currentUser = currentUser!!,
+            onUpdateUserProfile = { updated ->
+                currentUser = updated
+                PrefsHelper.updateSavedUserProfile(activity, updated)
+            },
+            onSaveConnection = { newUrl, newTok ->
+                apiUrl = newUrl
+                apiToken = newTok
+                PrefsHelper.setApiUrl(activity, newUrl)
+                PrefsHelper.setApiToken(activity, newTok)
+            },
+            onLogout = { msg -> handleLogout(msg) },
+            onApplyScreenSecure = onApplyScreenSecure
+        )
+    }
+}
+
+@Composable
 private fun SeguimientoTcApp(
     activity: FragmentActivity,
     cacheDb: LocalCacheDb,
-    isAdminLoggedIn: Boolean,
-    onAdminLoginStateChange: (Boolean) -> Unit,
+    apiUrl: String,
+    apiToken: String,
+    sessionToken: String,
+    currentUser: UserProfile,
+    onUpdateUserProfile: (UserProfile) -> Unit,
+    onSaveConnection: (String, String) -> Unit,
+    onLogout: (String?) -> Unit,
     onApplyScreenSecure: (Boolean) -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -233,14 +336,12 @@ private fun SeguimientoTcApp(
 
     var activeTab by remember { mutableStateOf(MainTab.RESUMEN) }
     var snapshot by remember { mutableStateOf(AppSnapshot()) }
+    var managedUsers by remember { mutableStateOf<List<ManagedUser>>(emptyList()) }
     var filter by remember { mutableStateOf(GlobalFilter()) }
     var hasAppliedInitialFilter by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
+    var showProfileDialog by remember { mutableStateOf(false) }
 
-    var showAdminLoginDialog by remember { mutableStateOf(false) }
-
-    var apiUrl by remember { mutableStateOf(PrefsHelper.getApiUrl(activity)) }
-    var apiToken by remember { mutableStateOf(PrefsHelper.getApiToken(activity)) }
     var localReadOnly by remember { mutableStateOf(PrefsHelper.isLocalReadOnly(activity)) }
     var biometricEnabled by remember { mutableStateOf(PrefsHelper.isBiometricEnabled(activity)) }
     var hideAmounts by remember { mutableStateOf(PrefsHelper.isHideAmounts(activity)) }
@@ -258,7 +359,7 @@ private fun SeguimientoTcApp(
 
     val isConfigured = apiUrl.startsWith("https://") && apiToken.isNotBlank()
     val serverReadOnly = snapshot.meta?.readOnly ?: true
-    val effectiveReadOnly = !isAdminLoggedIn || localReadOnly || serverReadOnly
+    val effectiveReadOnly = !currentUser.isAdmin || localReadOnly || serverReadOnly
 
     val defaultFilter = remember(snapshot.cuotas, snapshot.diccionarios) {
         FinanceCalculator.buildDefaultFilter(snapshot.cuotas, snapshot.diccionarios)
@@ -276,6 +377,14 @@ private fun SeguimientoTcApp(
         scope.launch { snackbarHostState.showSnackbar(msg) }
     }
 
+    fun handleApiError(e: Exception, prefix: String = "Error") {
+        if (e is SheetsApiException && e.isSessionInvalid) {
+            onLogout(e.message ?: "Tu sesión expiró. Inicia sesión nuevamente.")
+        } else {
+            showMessage("$prefix: ${e.message}")
+        }
+    }
+
     fun applyDefaultFilterIfNeeded(data: AppSnapshot) {
         if (!hasAppliedInitialFilter && data.cuotas.isNotEmpty()) {
             filter = FinanceCalculator.buildDefaultFilter(data.cuotas, data.diccionarios)
@@ -284,28 +393,43 @@ private fun SeguimientoTcApp(
     }
 
     fun syncFromServer(showSuccessToast: Boolean = true) {
-        val urlNow = PrefsHelper.getApiUrl(activity)
-        val tokNow = PrefsHelper.getApiToken(activity)
-        if (!urlNow.startsWith("https://") || tokNow.isBlank()) {
+        if (!apiUrl.startsWith("https://") || apiToken.isBlank()) {
             showMessage("Configura la URL (/exec) y el API_TOKEN primero.")
-            activeTab = MainTab.MAS
             return
         }
         scope.launch {
             isSyncing = true
             try {
                 val fresh = withContext(Dispatchers.IO) {
-                    val data = SheetsApiClient.fetchAppData(urlNow, tokNow)
+                    val data = SheetsApiClient.fetchAppData(apiUrl, apiToken, sessionToken)
                     cacheDb.replaceSnapshot(data)
                     data
                 }
                 snapshot = fresh
+                fresh.user?.let { onUpdateUserProfile(it) }
                 applyDefaultFilterIfNeeded(fresh)
                 if (showSuccessToast) {
                     showMessage("Sincronizado: ${fresh.compras.size} compras, ${fresh.cuotas.size} cuotas")
                 }
             } catch (e: Exception) {
-                showMessage("Error al sincronizar: ${e.message}")
+                handleApiError(e, "Error al sincronizar")
+            } finally {
+                isSyncing = false
+            }
+        }
+    }
+
+    fun refreshUsersList() {
+        if (!currentUser.isAdmin) return
+        scope.launch {
+            isSyncing = true
+            try {
+                val list = withContext(Dispatchers.IO) {
+                    SheetsApiClient.fetchUsuarios(apiUrl, apiToken, sessionToken)
+                }
+                managedUsers = list
+            } catch (e: Exception) {
+                handleApiError(e, "Error al cargar usuarios")
             } finally {
                 isSyncing = false
             }
@@ -313,9 +437,8 @@ private fun SeguimientoTcApp(
     }
 
     fun runMutation(block: () -> String) {
-        if (!isAdminLoggedIn) {
-            showMessage("Debes iniciar sesión como Administrador para realizar cambios.")
-            showAdminLoginDialog = true
+        if (!currentUser.isAdmin) {
+            showMessage("Tu cuenta es de Solo Consulta. Solo un Administrador puede realizar cambios.")
             return
         }
         scope.launch {
@@ -325,8 +448,8 @@ private fun SeguimientoTcApp(
                 showMessage(msg)
                 syncFromServer(showSuccessToast = false)
             } catch (e: Exception) {
-                showMessage("Error: ${e.message}")
                 isSyncing = false
+                handleApiError(e)
             }
         }
     }
@@ -373,12 +496,11 @@ private fun SeguimientoTcApp(
         }
     }
 
-    // Load local SQLite cache immediately on launch, apply current-year default filter, then sync & check updates
-    LaunchedEffect(Unit) {
+    LaunchedEffect(sessionToken) {
         val cached = withContext(Dispatchers.IO) { cacheDb.loadSnapshot() }
         snapshot = cached
         applyDefaultFilterIfNeeded(cached)
-        if (PrefsHelper.isConfigured(activity)) {
+        if (isConfigured) {
             syncFromServer(showSuccessToast = false)
         }
         checkUpdates(manual = false)
@@ -404,7 +526,8 @@ private fun SeguimientoTcApp(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -423,9 +546,11 @@ private fun SeguimientoTcApp(
                         Column {
                             Text(
                                 text = "Seguimiento TC",
-                                fontSize = 17.sp,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = TextPrimary
+                                color = TextPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = activeTab.label,
@@ -455,34 +580,28 @@ private fun SeguimientoTcApp(
                         }
 
                         Surface(
-                            onClick = {
-                                if (isAdminLoggedIn) {
-                                    onAdminLoginStateChange(false)
-                                    showMessage("Sesión admin cerrada (Modo Solo Consulta)")
-                                } else {
-                                    showAdminLoginDialog = true
-                                }
-                            },
+                            onClick = { showProfileDialog = true },
                             shape = RoundedCornerShape(10.dp),
-                            color = if (isAdminLoggedIn) StateAbonadoBg else StateDefaultBg,
-                            border = BorderStroke(1.dp, if (isAdminLoggedIn) StateAbonadoBorder else CardBorder)
+                            color = if (currentUser.isAdmin) StateAbonadoBg else StatePagadoBg,
+                            border = BorderStroke(1.dp, if (currentUser.isAdmin) StateAbonadoBorder else StatePagadoBorder)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
-                                    imageVector = if (isAdminLoggedIn) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                    imageVector = if (currentUser.isAdmin) Icons.Rounded.AdminPanelSettings else Icons.Rounded.Person,
                                     contentDescription = null,
-                                    tint = if (isAdminLoggedIn) StateAbonadoFg else TextSecondary,
+                                    tint = if (currentUser.isAdmin) StateAbonadoFg else BrandSky,
                                     modifier = Modifier.size(14.dp)
                                 )
                                 Text(
-                                    text = if (isAdminLoggedIn) "Admin" else "Acceder",
+                                    text = if (currentUser.isAdmin) "Admin" else currentUser.nombre.take(12),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isAdminLoggedIn) StateAbonadoFg else TextSecondary
+                                    color = if (currentUser.isAdmin) StateAbonadoFg else BrandSky,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -580,7 +699,7 @@ private fun SeguimientoTcApp(
                     meta = snapshot.meta,
                     lastSyncMillis = snapshot.lastSyncMillis,
                     isConfigured = isConfigured,
-                    isAdminLoggedIn = isAdminLoggedIn,
+                    isAdminLoggedIn = currentUser.isAdmin,
                     effectiveReadOnly = effectiveReadOnly,
                     hideAmounts = hideAmounts,
                     onFilterChange = { filter = it },
@@ -599,13 +718,13 @@ private fun SeguimientoTcApp(
                     isBusy = isSyncing,
                     onFilterChange = { filter = it },
                     onChangeStatus = { cuotaId, newSt ->
-                        runMutation { SheetsApiClient.updateCuotaStatus(apiUrl, apiToken, cuotaId, newSt) }
+                        runMutation { SheetsApiClient.updateCuotaStatus(apiUrl, apiToken, sessionToken, cuotaId, newSt) }
                     },
                     onUpdateCuota = { cuotaId, payload ->
-                        runMutation { SheetsApiClient.updateCuota(apiUrl, apiToken, cuotaId, payload) }
+                        runMutation { SheetsApiClient.updateCuota(apiUrl, apiToken, sessionToken, cuotaId, payload) }
                     },
                     onDeleteCuota = { cuotaId ->
-                        runMutation { SheetsApiClient.deleteCuota(apiUrl, apiToken, cuotaId) }
+                        runMutation { SheetsApiClient.deleteCuota(apiUrl, apiToken, sessionToken, cuotaId) }
                     }
                 )
 
@@ -620,26 +739,27 @@ private fun SeguimientoTcApp(
                     isBusy = isSyncing,
                     onFilterChange = { filter = it },
                     onCreateCompra = { req ->
-                        runMutation { SheetsApiClient.registrarCompra(apiUrl, apiToken, req) }
+                        runMutation { SheetsApiClient.registrarCompra(apiUrl, apiToken, sessionToken, req) }
                     },
                     onCreateSplitCompra = { items ->
-                        runMutation { SheetsApiClient.registrarCompraMultiple(apiUrl, apiToken, items) }
+                        runMutation { SheetsApiClient.registrarCompraMultiple(apiUrl, apiToken, sessionToken, items) }
                     },
                     onUpdateCompra = { compraId, req ->
-                        runMutation { SheetsApiClient.updateCompra(apiUrl, apiToken, compraId, req) }
+                        runMutation { SheetsApiClient.updateCompra(apiUrl, apiToken, sessionToken, compraId, req) }
                     },
                     onDeleteCompra = { compraId ->
-                        runMutation { SheetsApiClient.deleteCompra(apiUrl, apiToken, compraId) }
+                        runMutation { SheetsApiClient.deleteCompra(apiUrl, apiToken, sessionToken, compraId) }
                     }
                 )
 
                 MainTab.MAS -> MoreScreen(
                     filteredCuotas = filteredCuotas,
                     diccionarios = snapshot.diccionarios,
+                    usuarios = managedUsers,
+                    currentUser = currentUser,
                     meta = snapshot.meta,
                     apiUrl = apiUrl,
                     apiToken = apiToken,
-                    isAdminLoggedIn = isAdminLoggedIn,
                     localReadOnly = localReadOnly,
                     effectiveReadOnly = effectiveReadOnly,
                     biometricEnabled = biometricEnabled,
@@ -652,17 +772,8 @@ private fun SeguimientoTcApp(
                     hasUpdateAvailable = availableRelease != null,
                     isCheckingUpdate = isCheckingUpdate,
                     isBusy = isSyncing,
-                    onRequestAdminLogin = { showAdminLoginDialog = true },
-                    onAdminLogout = {
-                        onAdminLoginStateChange(false)
-                        showMessage("Sesión admin cerrada (Modo Solo Consulta)")
-                    },
-                    onSaveConfig = { newUrl, newTok ->
-                        apiUrl = newUrl
-                        apiToken = newTok
-                        PrefsHelper.setApiUrl(activity, newUrl)
-                        PrefsHelper.setApiToken(activity, newTok)
-                    },
+                    onLogout = { onLogout(null) },
+                    onSaveConfig = onSaveConnection,
                     onTestConnection = { testUrl, testTok ->
                         scope.launch {
                             isSyncing = true
@@ -671,7 +782,7 @@ private fun SeguimientoTcApp(
                                     SheetsApiClient.ping(testUrl, testTok)
                                 }
                                 snapshot = snapshot.copy(meta = pingMeta)
-                                showMessage("OK: '${pingMeta.sheetName}' (${pingMeta.env}) • ${pingMeta.totalCompras} compras, ${pingMeta.totalCuotas} cuotas")
+                                showMessage("OK: '${pingMeta.sheetName}' (${pingMeta.env}) • ${pingMeta.totalCompras} compras, ${pingMeta.totalUsuarios} usuarios")
                             } catch (e: Exception) {
                                 showMessage("Error de conexión: ${e.message}")
                             } finally {
@@ -680,6 +791,7 @@ private fun SeguimientoTcApp(
                         }
                     },
                     onSyncNow = { syncFromServer(showSuccessToast = true) },
+                    onCopiedQuickCode = { msg -> showMessage(msg) },
                     onToggleLocalReadOnly = { enabled ->
                         localReadOnly = enabled
                         PrefsHelper.setLocalReadOnly(activity, enabled)
@@ -700,13 +812,78 @@ private fun SeguimientoTcApp(
                     onCheckUpdate = { checkUpdates(manual = true) },
                     onUpdateDict = { id, tipo, valor, hab, icono ->
                         runMutation {
-                            SheetsApiClient.updateDiccionario(apiUrl, apiToken, id, tipo, valor, hab, icono)
+                            SheetsApiClient.updateDiccionario(apiUrl, apiToken, sessionToken, id, tipo, valor, hab, icono)
                             "Mantenedor actualizado"
+                        }
+                    },
+                    onRefreshUsers = { refreshUsersList() },
+                    onUpsertUser = { req ->
+                        scope.launch {
+                            isSyncing = true
+                            try {
+                                val updated = withContext(Dispatchers.IO) {
+                                    SheetsApiClient.upsertUsuario(apiUrl, apiToken, sessionToken, req)
+                                }
+                                managedUsers = updated
+                                showMessage("Usuario '${req.nombre}' guardado en Google Sheets")
+                            } catch (e: Exception) {
+                                handleApiError(e, "Error al guardar usuario")
+                            } finally {
+                                isSyncing = false
+                            }
+                        }
+                    },
+                    onDeleteUser = { targetRut ->
+                        scope.launch {
+                            isSyncing = true
+                            try {
+                                val updated = withContext(Dispatchers.IO) {
+                                    SheetsApiClient.deleteUsuario(apiUrl, apiToken, sessionToken, targetRut)
+                                }
+                                managedUsers = updated
+                                showMessage("Usuario eliminado correctamente")
+                            } catch (e: Exception) {
+                                handleApiError(e, "Error al eliminar usuario")
+                            } finally {
+                                isSyncing = false
+                            }
                         }
                     }
                 )
             }
         }
+    }
+
+    if (showProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showProfileDialog = false },
+            containerColor = CardSurface,
+            title = { Text(currentUser.nombre, fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("RUT / Usuario: ${currentUser.rut}", fontSize = 13.sp, color = TextPrimary)
+                    Text(
+                        text = "Rol: ${if (currentUser.isAdmin) "Administrador (edición habilitada)" else "Consulta (solo lectura)"}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (currentUser.isAdmin) StateAbonadoFg else BrandSky
+                    )
+                    Text("Personas visibles: ${currentUser.personasSummary()}", fontSize = 12.sp, color = TextSecondary)
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showProfileDialog = false
+                        onLogout(null)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StateAtrasadoFg)
+                ) { Text("Cerrar Sesión", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showProfileDialog = false }) { Text("Cerrar", color = TextSecondary) }
+            }
+        )
     }
 
     if (showUpdateDialog) {
@@ -749,100 +926,4 @@ private fun SeguimientoTcApp(
             )
         }
     }
-
-    if (showAdminLoginDialog) {
-        AdminLoginDialog(
-            canUseBiometric = biometricEnabled && biometricAvailable,
-            onDismiss = { showAdminLoginDialog = false },
-            onCredentialsSuccess = {
-                onAdminLoginStateChange(true)
-                showAdminLoginDialog = false
-                showMessage("Acceso administrativo concedido")
-            },
-            onBiometricClick = {
-                BiometricHelper.authenticate(
-                    activity = activity,
-                    onSuccess = {
-                        onAdminLoginStateChange(true)
-                        showAdminLoginDialog = false
-                        showMessage("Acceso administrativo concedido por huella")
-                    },
-                    onError = { err -> showMessage(err) }
-                )
-            }
-        )
-    }
-}
-
-@Composable
-private fun AdminLoginDialog(
-    canUseBiometric: Boolean,
-    onDismiss: () -> Unit,
-    onCredentialsSuccess: () -> Unit,
-    onBiometricClick: () -> Unit
-) {
-    var user by remember { mutableStateOf("") }
-    var pass by remember { mutableStateOf("") }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = CardSurface,
-        title = { Text("Acceso Administrativo", fontWeight = FontWeight.Bold, color = TextPrimary) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    "Ingresa las mismas credenciales de la app web para habilitar creación, edición y eliminación.",
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-                OutlinedTextField(
-                    value = user,
-                    onValueChange = { user = it; errorMsg = null },
-                    label = { Text("Usuario") },
-                    singleLine = true,
-                    colors = appTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = pass,
-                    onValueChange = { pass = it; errorMsg = null },
-                    label = { Text("Contraseña") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    colors = appTextFieldColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (!errorMsg.isNullOrBlank()) {
-                    Text(errorMsg!!, fontSize = 12.sp, color = StateAtrasadoFg, fontWeight = FontWeight.SemiBold)
-                }
-                if (canUseBiometric) {
-                    OutlinedButton(
-                        onClick = onBiometricClick,
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, tint = BrandSky, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Desbloquear con Huella / PIN", fontSize = 12.sp, color = BrandSky)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (AdminAuthHelper.validateCredentials(user, pass)) {
-                        onCredentialsSuccess()
-                    } else {
-                        errorMsg = "Credenciales incorrectas"
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = BrandSky)
-            ) { Text("Ingresar", color = Color.White) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancelar", color = TextSecondary) }
-        }
-    )
 }
