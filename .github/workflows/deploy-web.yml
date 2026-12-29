@@ -39,9 +39,12 @@ jobs:
 
       - name: Build production PWA
         env:
-          VITE_GSHEET_URL: ${{ secrets.VITE_GSHEET_URL }}
-          VITE_GSHEET_TOKEN: ${{ secrets.VITE_GSHEET_TOKEN }}
-        run: npm run build
+          VITE_GSHEET_URL: ${{ secrets.VITE_GSHEET_URL || secrets.GSHEET_URL }}
+          VITE_GSHEET_TOKEN: ${{ secrets.VITE_GSHEET_TOKEN || secrets.GSHEET_TOKEN }}
+        run: |
+          echo "VITE_GSHEET_URL present: $([ -n "$VITE_GSHEET_URL" ] && echo YES || echo NO)"
+          echo "VITE_GSHEET_TOKEN present: $([ -n "$VITE_GSHEET_TOKEN" ] && echo YES || echo NO)"
+          npm run build
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
