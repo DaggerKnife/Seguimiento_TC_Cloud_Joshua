@@ -5,6 +5,8 @@ import {
   EyeOff,
   LayoutDashboard,
   MoreHorizontal,
+  Pencil,
+  PencilOff,
   ReceiptText,
   RefreshCw,
   ShieldCheck,
@@ -252,6 +254,32 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5">
+            {/* Botón Lápiz (solo ADMIN): activa/pausa edición temporalmente */}
+            {isAdmin && (
+              <button
+                onClick={() => {
+                  const nextReadOnly = !localReadOnly;
+                  setLocalReadOnly(nextReadOnly);
+                  Storage.setLocalReadOnly(nextReadOnly);
+                  if (nextReadOnly) {
+                    showToast('Edición pausada (Modo Solo Lectura temporal)');
+                  } else if (serverReadOnly) {
+                    showToast('Edición local activada (servidor aún en Solo Lectura)');
+                  } else {
+                    showToast('Modo Edición activado');
+                  }
+                }}
+                title={localReadOnly ? 'Activar edición' : 'Pausar edición (Solo Lectura)'}
+                className={`p-2 rounded-xl border transition cursor-pointer ${
+                  !localReadOnly
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                    : 'bg-white border-slate-200 text-slate-400 hover:text-slate-600'
+                }`}
+              >
+                {localReadOnly ? <PencilOff className="w-4 h-4" /> : <Pencil className="w-4 h-4" />}
+              </button>
+            )}
+
             {/* Ojo de privacidad */}
             <button
               onClick={() => {

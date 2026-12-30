@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.EditOff
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Sync
@@ -564,6 +566,29 @@ private fun SeguimientoTcApp(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        if (currentUser.isAdmin) {
+                            IconButton(
+                                onClick = {
+                                    val nextReadOnly = !localReadOnly
+                                    localReadOnly = nextReadOnly
+                                    PrefsHelper.setLocalReadOnly(activity, nextReadOnly)
+                                    val msg = when {
+                                        nextReadOnly -> "Edición pausada (Modo Solo Lectura temporal)"
+                                        serverReadOnly -> "Edición local activada (servidor aún en Solo Lectura)"
+                                        else -> "Modo Edición activado"
+                                    }
+                                    showMessage(msg)
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = if (localReadOnly) Icons.Rounded.EditOff else Icons.Rounded.Edit,
+                                    contentDescription = if (localReadOnly) "Activar edición" else "Pausar edición",
+                                    tint = if (localReadOnly) TextMuted else StateAbonadoFg,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = {
                                 val next = !hideAmounts
