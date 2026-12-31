@@ -1,4 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
+import { Share2 } from 'lucide-react';
 import {
   breakdownBy,
   computeKpis,
@@ -8,6 +9,7 @@ import {
 } from '../finance';
 import type { ApiMeta, BreakdownItem, Cuota, GlobalFilter, UserProfile } from '../types';
 import { FilterBar } from './FilterBar';
+import { ShareSummaryModal } from './ShareSummaryModal';
 
 const PALETTE = ['#0284c7', '#059669', '#7c3aed', '#d97706', '#e11d48', '#0891b2', '#4f46e5'];
 
@@ -23,6 +25,7 @@ interface Props {
   hideAmounts: boolean;
   onFilterChange: (f: GlobalFilter) => void;
   onGoCuotas: () => void;
+  onNotify: (msg: string) => void;
 }
 
 export function DashboardView({
@@ -37,7 +40,9 @@ export function DashboardView({
   hideAmounts,
   onFilterChange,
   onGoCuotas,
+  onNotify,
 }: Props) {
+  const [showShareModal, setShowShareModal] = useState(false);
   const kpis = useMemo(() => computeKpis(filteredCuotas), [filteredCuotas]);
   const byBanco = useMemo(() => breakdownBy(filteredCuotas, (c) => c.banco), [filteredCuotas]);
   const byPersona = useMemo(() => breakdownBy(filteredCuotas, (c) => c.comprador), [filteredCuotas]);
@@ -108,13 +113,23 @@ export function DashboardView({
 
       {/* Hero Card */}
       <div className="rounded-3xl bg-gradient-to-br from-slate-900 via-[#1E3A5F] to-sky-600 p-5 text-white shadow-lg space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <span className="text-[11px] font-bold tracking-wider uppercase text-sky-200">
             Total Período
           </span>
-          <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25">
-            {kpis.transacciones} cuotas
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-white/15 border border-white/25">
+              {kpis.transacciones} cuotas
+            </span>
+            <button
+              onClick={() => setShowShareModal(true)}
+              disabled={filteredCuotas.length === 0}
+              title="Generar imagen del resumen filtrado para WhatsApp"
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold px-3 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white shadow-sm transition cursor-pointer"
+            >
+              <Share2 className="w-3.5 h-3.5" /> Compartir WhatsApp
+            </button>
+          </div>
         </div>
         <div className="text-3xl sm:text-4xl font-extrabold tracking-tight">
           {formatClpDisplay(kpis.totalPeriodo, hideAmounts)}
@@ -232,6 +247,15 @@ export function DashboardView({
           })}
         </div>
       </div>
+      {showShareModal && (
+        <ShareSummaryModal
+          filteredCuotas={filteredCuotas}
+          filter={filter}
+          currentUser={currentUser}
+          onClose={() => setShowShareModal(false)}
+          onNotify={onNotify}
+        />
+      )}
     </div>
   );
 }

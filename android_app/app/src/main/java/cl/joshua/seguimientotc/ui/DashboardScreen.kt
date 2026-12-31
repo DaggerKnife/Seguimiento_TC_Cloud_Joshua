@@ -12,12 +12,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,7 +59,8 @@ fun DashboardScreen(
     hideAmounts: Boolean,
     onFilterChange: (GlobalFilter) -> Unit,
     onOpenConfig: () -> Unit,
-    onSelectCuotaTab: () -> Unit
+    onSelectCuotaTab: () -> Unit,
+    onShareSummary: () -> Unit
 ) {
     val kpis = remember(filteredCuotas) { FinanceCalculator.computeKpis(filteredCuotas) }
     val byBanco = remember(filteredCuotas) { FinanceCalculator.breakdownBy(filteredCuotas) { it.banco } }
@@ -130,12 +135,43 @@ fun DashboardScreen(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 1.sp
                             )
-                            StatusPill(
-                                text = "${kpis.transacciones} cuotas",
-                                bg = Color(0x33FFFFFF),
-                                fg = Color.White,
-                                borderColor = Color(0x55FFFFFF)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StatusPill(
+                                    text = "${kpis.transacciones} cuotas",
+                                    bg = Color(0x33FFFFFF),
+                                    fg = Color.White,
+                                    borderColor = Color(0x55FFFFFF)
+                                )
+                                if (filteredCuotas.isNotEmpty()) {
+                                    Surface(
+                                        onClick = onShareSummary,
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color(0xFF10B981)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Share,
+                                                contentDescription = "Compartir WhatsApp",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            Text(
+                                                text = "WhatsApp",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Text(
                             text = FinanceCalculator.formatClpDisplay(kpis.totalPeriodo, hideAmounts),

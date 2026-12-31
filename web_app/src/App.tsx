@@ -341,6 +341,7 @@ export default function App() {
             hideAmounts={hideAmounts}
             onFilterChange={setFilter}
             onGoCuotas={() => setActiveTab('CUOTAS')}
+            onNotify={showToast}
           />
         )}
 

@@ -87,6 +87,7 @@ import cl.joshua.seguimientotc.ui.CuotasScreen
 import cl.joshua.seguimientotc.ui.DashboardScreen
 import cl.joshua.seguimientotc.ui.LoginScreen
 import cl.joshua.seguimientotc.ui.MoreScreen
+import cl.joshua.seguimientotc.ui.ShareSummaryDialog
 import cl.joshua.seguimientotc.ui.StateAbonadoBg
 import cl.joshua.seguimientotc.ui.StateAbonadoBorder
 import cl.joshua.seguimientotc.ui.StateAbonadoFg
@@ -98,8 +99,10 @@ import cl.joshua.seguimientotc.ui.TextPrimary
 import cl.joshua.seguimientotc.ui.TextSecondary
 import cl.joshua.seguimientotc.ui.UpdateAvailableDialog
 import cl.joshua.seguimientotc.util.BiometricHelper
+import cl.joshua.seguimientotc.util.GeneratedSummaryImage
 import cl.joshua.seguimientotc.util.PrefsHelper
 import cl.joshua.seguimientotc.util.ReleaseManifest
+import cl.joshua.seguimientotc.util.SummaryImageGenerator
 import cl.joshua.seguimientotc.util.UpdateCheckResult
 import cl.joshua.seguimientotc.util.UpdateManager
 import kotlinx.coroutines.Dispatchers
@@ -344,6 +347,7 @@ private fun SeguimientoTcApp(
     var isSyncing by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var bulkImportResultMessage by remember { mutableStateOf<String?>(null) }
+    var shareSummaryPreview by remember { mutableStateOf<GeneratedSummaryImage?>(null) }
 
     var localReadOnly by remember { mutableStateOf(PrefsHelper.isLocalReadOnly(activity)) }
     var biometricEnabled by remember { mutableStateOf(PrefsHelper.isBiometricEnabled(activity)) }
@@ -730,7 +734,19 @@ private fun SeguimientoTcApp(
                     hideAmounts = hideAmounts,
                     onFilterChange = { filter = it },
                     onOpenConfig = { activeTab = MainTab.MAS },
-                    onSelectCuotaTab = { activeTab = MainTab.CUOTAS }
+                    onSelectCuotaTab = { activeTab = MainTab.CUOTAS },
+                    onShareSummary = {
+                        scope.launch {
+                            try {
+                                val generated = withContext(Dispatchers.Default) {
+                                    SummaryImageGenerator.generate(filteredCuotas, filter, currentUser)
+                                }
+                                shareSummaryPreview = generated
+                            } catch (e: Exception) {
+                                showMessage("Error al generar resumen: ${e.message}")
+                            }
+                        }
+                    }
                 )
 
                 MainTab.CUOTAS -> CuotasScreen(
@@ -928,6 +944,37 @@ private fun SeguimientoTcApp(
                 )
             }
         }
+    }
+
+    shareSummaryPreview?.let { summaryImg ->
+        ShareSummaryDialog(
+            summary = summaryImg,
+            onShareWhatsApp = {
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.IO) {
+                            SummaryImageGenerator.saveToCacheUri(activity, summaryImg.bitmap, summaryImg.fileName)
+                        }
+                        SummaryImageGenerator.shareImage(activity, uri, summaryImg.caption, preferWhatsApp = true)
+                    } catch (e: Exception) {
+                        showMessage("Error al compartir: ${e.message}")
+                    }
+                }
+            },
+            onShareOtherApp = {
+                scope.launch {
+                    try {
+                        val uri = withContext(Dispatchers.IO) {
+                            SummaryImageGenerator.saveToCacheUri(activity, summaryImg.bitmap, summaryImg.fileName)
+                        }
+                        SummaryImageGenerator.shareImage(activity, uri, summaryImg.caption, preferWhatsApp = false)
+                    } catch (e: Exception) {
+                        showMessage("Error al compartir: ${e.message}")
+                    }
+                }
+            },
+            onDismiss = { shareSummaryPreview = null }
+        )
     }
 
     bulkImportResultMessage?.let { msg ->
