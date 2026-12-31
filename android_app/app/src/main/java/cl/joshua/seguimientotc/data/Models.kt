@@ -202,3 +202,9 @@ data class UpdateCuotaPayload(
     val monto: Double,
     val estado: String
 )
+
+data class BulkImportResult(
+    val status: String,
+    val procesados: Int,
+    val message: String
+)

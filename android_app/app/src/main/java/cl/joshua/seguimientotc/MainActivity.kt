@@ -343,6 +343,7 @@ private fun SeguimientoTcApp(
     var hasAppliedInitialFilter by remember { mutableStateOf(false) }
     var isSyncing by remember { mutableStateOf(false) }
     var showProfileDialog by remember { mutableStateOf(false) }
+    var bulkImportResultMessage by remember { mutableStateOf<String?>(null) }
 
     var localReadOnly by remember { mutableStateOf(PrefsHelper.isLocalReadOnly(activity)) }
     var biometricEnabled by remember { mutableStateOf(PrefsHelper.isBiometricEnabled(activity)) }
@@ -774,6 +775,29 @@ private fun SeguimientoTcApp(
                     },
                     onDeleteCompra = { compraId ->
                         runMutation { SheetsApiClient.deleteCompra(apiUrl, apiToken, sessionToken, compraId) }
+                    },
+                    onImportarMasivo = {
+                        if (!currentUser.isAdmin) {
+                            showMessage("Solo un Administrador puede ejecutar la importación masiva.")
+                        } else {
+                            scope.launch {
+                                isSyncing = true
+                                try {
+                                    val res = withContext(Dispatchers.IO) {
+                                        SheetsApiClient.importarComprasMasivas(apiUrl, apiToken, sessionToken)
+                                    }
+                                    bulkImportResultMessage = res.message
+                                    if (res.status.equals("ok", ignoreCase = true)) {
+                                        syncFromServer(showSuccessToast = false)
+                                    } else {
+                                        isSyncing = false
+                                    }
+                                } catch (e: Exception) {
+                                    isSyncing = false
+                                    handleApiError(e, "Error al importar")
+                                }
+                            }
+                        }
                     }
                 )
 
@@ -904,6 +928,21 @@ private fun SeguimientoTcApp(
                 )
             }
         }
+    }
+
+    bulkImportResultMessage?.let { msg ->
+        AlertDialog(
+            onDismissRequest = { bulkImportResultMessage = null },
+            containerColor = CardSurface,
+            title = { Text("Importación Masiva", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = { Text(msg, fontSize = 13.sp, color = TextSecondary) },
+            confirmButton = {
+                Button(
+                    onClick = { bulkImportResultMessage = null },
+                    colors = ButtonDefaults.buttonColors(containerColor = BrandSky)
+                ) { Text("Entendido", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            }
+        )
     }
 
     if (showProfileDialog) {

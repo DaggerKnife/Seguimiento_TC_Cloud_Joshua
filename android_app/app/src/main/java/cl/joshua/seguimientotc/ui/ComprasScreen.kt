@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -80,9 +81,11 @@ fun ComprasScreen(
     onCreateCompra: (CreateCompraPayload) -> Unit,
     onCreateSplitCompra: (List<CreateCompraPayload>) -> Unit,
     onUpdateCompra: (String, UpdateCompraPayload) -> Unit,
-    onDeleteCompra: (String) -> Unit
+    onDeleteCompra: (String) -> Unit,
+    onImportarMasivo: () -> Unit
 ) {
     var showNewDialog by remember { mutableStateOf(false) }
+    var showBulkImportDialog by remember { mutableStateOf(false) }
     var editingCompra by remember { mutableStateOf<Compra?>(null) }
     var deletingCompra by remember { mutableStateOf<Compra?>(null) }
 
@@ -106,12 +109,39 @@ fun ComprasScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("${filtered.size} compras en el filtro", fontSize = 12.sp, color = TextMuted, fontWeight = FontWeight.SemiBold)
                 if (effectiveReadOnly) {
                     StatusPill("SOLO CONSULTA", StatePagadoBg, BrandSky, StatePagadoBorder)
+                } else if (!isBusy) {
+                    Surface(
+                        onClick = { showBulkImportDialog = true },
+                        shape = RoundedCornerShape(10.dp),
+                        color = StateAbonadoBg,
+                        border = BorderStroke(1.dp, StateAbonadoBorder)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.UploadFile,
+                                contentDescription = "Importar Masivo",
+                                tint = StateAbonadoFg,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Importar Masivo",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = StateAbonadoFg
+                            )
+                        }
+                    }
                 }
             }
 
@@ -144,6 +174,33 @@ fun ComprasScreen(
                 Icon(Icons.Rounded.Add, contentDescription = "Nueva Compra")
             }
         }
+    }
+
+    if (showBulkImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showBulkImportDialog = false },
+            containerColor = CardSurface,
+            title = { Text("Importación Masiva (Excel)", fontWeight = FontWeight.Bold, color = TextPrimary) },
+            text = {
+                Text(
+                    "Pega tus compras masivas desde Excel en la pestaña 'Importador_Masivo' de tu Google Sheets y luego presiona el botón de abajo.\n\nSi la pestaña no existe todavía, se creará automáticamente con las columnas requeridas.",
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showBulkImportDialog = false
+                        onImportarMasivo()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = StateAbonadoFg)
+                ) { Text("Preparar / Importar", color = Color.White, fontWeight = FontWeight.SemiBold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBulkImportDialog = false }) { Text("Cancelar", color = TextSecondary) }
+            }
+        )
     }
 
     if (showNewDialog) {

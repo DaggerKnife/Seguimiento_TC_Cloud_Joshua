@@ -18,7 +18,7 @@
  * ============================================================================
  */
 
-var API_VERSION = '2.2.0';
+var API_VERSION = '2.3.0';
 var USUARIOS_SHEET_NAME = 'Usuarios';
 var SESSION_TTL_SECONDS = 30 * 24 * 60 * 60; // 30 días
 var LOGIN_MAX_ATTEMPTS = 5;
@@ -324,6 +324,26 @@ function doPost(e) {
       return apiJsonResponse({
         ok: false,
         error: 'API en modo SOLO LECTURA. Habilita escritura con habilitarEscrituraApi() cuando termines de validar.'
+      });
+    }
+
+    // 4a. Importación masiva desde pestaña "Importador_Masivo" (usa su propio LockService en Code.gs)
+    if (action === 'importarComprasMasivas') {
+      apiValidateSchemaOrThrow();
+      var impRes = importarComprasDesdeHoja();
+      if (!impRes || impRes.status === 'error') {
+        return apiJsonResponse({
+          ok: false,
+          error: (impRes && impRes.message) ? impRes.message : 'Error al ejecutar la importación masiva.'
+        });
+      }
+      return apiJsonResponse({
+        ok: true,
+        message: impRes.message || 'Importación masiva finalizada.',
+        data: {
+          status: impRes.status || 'ok',
+          procesados: Number(impRes.procesados || 0)
+        }
       });
     }
 

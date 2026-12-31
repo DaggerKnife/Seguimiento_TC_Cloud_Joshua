@@ -390,6 +390,27 @@ export default function App() {
             onDeleteCompra={(id) =>
               runMutation(() => ApiClient.deleteCompra(apiUrl, apiToken, sessionToken, id))
             }
+            onImportarMasivo={async () => {
+              if (!isAdmin) {
+                showToast('Solo un Administrador puede ejecutar la importación masiva.');
+                return null;
+              }
+              setIsSyncing(true);
+              try {
+                const res = await ApiClient.importarComprasMasivas(apiUrl, apiToken, sessionToken);
+                showToast(res.message);
+                if (res.status === 'ok') {
+                  await syncFromServer(false);
+                } else {
+                  setIsSyncing(false);
+                }
+                return res;
+              } catch (e) {
+                handleApiError(e, 'Error al importar');
+                setIsSyncing(false);
+                return null;
+              }
+            }}
           />
         )}
 

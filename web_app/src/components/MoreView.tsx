@@ -1004,7 +1004,7 @@ function ConfigSubView({
       </div>
 
       <div className="text-center text-[11px] text-slate-400 pt-1">
-        Seguimiento TC Web PWA v1.3.2 • $0 Cloud (GitHub Pages + Google Sheets)
+        Seguimiento TC Web PWA v1.3.3 • $0 Cloud (GitHub Pages + Google Sheets)
       </div>
     </div>
   );

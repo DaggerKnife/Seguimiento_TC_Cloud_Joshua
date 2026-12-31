@@ -379,4 +379,18 @@ export const ApiClient = {
     const resp = await postAction(url, token, sessionToken, 'updateDiccionario', payload);
     return parseDiccionarios(resp.data?.diccionarios);
   },
+
+  async importarComprasMasivas(
+    url: string,
+    token: string,
+    sessionToken: string
+  ): Promise<{ status: string; procesados: number; message: string }> {
+    const resp = await postAction(url, token, sessionToken, 'importarComprasMasivas', {});
+    const data = resp.data || {};
+    return {
+      status: String(data.status || 'ok'),
+      procesados: Number(data.procesados || 0),
+      message: resp.message || 'Importación masiva finalizada.',
+    };
+  },
 };

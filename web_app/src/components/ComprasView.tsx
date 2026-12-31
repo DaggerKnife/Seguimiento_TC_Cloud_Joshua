@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Pencil, Plus, Trash2, Users, X } from 'lucide-react';
+import { FileSpreadsheet, Loader2, Pencil, Plus, Trash2, Users, X } from 'lucide-react';
 import {
   formatClp,
   formatClpDisplay,
@@ -31,6 +31,7 @@ interface Props {
   onCreateSplitCompra: (items: CreateCompraPayload[]) => void;
   onUpdateCompra: (compraId: string, payload: UpdateCompraPayload) => void;
   onDeleteCompra: (compraId: string) => void;
+  onImportarMasivo: () => Promise<{ status: string; procesados: number; message: string } | null>;
 }
 
 export function ComprasView({
@@ -47,8 +48,11 @@ export function ComprasView({
   onCreateSplitCompra,
   onUpdateCompra,
   onDeleteCompra,
+  onImportarMasivo,
 }: Props) {
   const [showNew, setShowNew] = useState(false);
+  const [showBulkImport, setShowBulkImport] = useState(false);
+  const [bulkResult, setBulkResult] = useState<{ status: string; procesados: number; message: string } | null>(null);
   const [editing, setEditing] = useState<Compra | null>(null);
   const [deleting, setDeleting] = useState<Compra | null>(null);
 
@@ -68,17 +72,28 @@ export function ComprasView({
         onFilterChange={onFilterChange}
       />
 
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between gap-2 px-1 flex-wrap">
         <span className="text-xs font-semibold text-slate-500">
           {sorted.length} compras en el filtro
         </span>
         {canEdit ? (
-          <button
-            onClick={() => setShowNew(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Nueva Compra
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => {
+                setBulkResult(null);
+                setShowBulkImport(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" /> Importar Masivo
+            </button>
+            <button
+              onClick={() => setShowNew(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Nueva Compra
+            </button>
+          </div>
         ) : (
           <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
             SOLO CONSULTA
@@ -132,6 +147,68 @@ export function ComprasView({
           </div>
         ))}
       </div>
+
+      {showBulkImport && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl text-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                  <FileSpreadsheet className="w-4 h-4" />
+                </div>
+                <h3 className="font-bold text-slate-900 text-base">Importación Masiva (Excel)</h3>
+              </div>
+              <button
+                onClick={() => !isBusy && setShowBulkImport(false)}
+                disabled={isBusy}
+                className="p-1 text-slate-400 hover:bg-slate-100 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-slate-600 leading-relaxed">
+              Pega tus compras masivas desde Excel en la pestaña{' '}
+              <strong className="text-slate-900">Importador_Masivo</strong> de tu Google Sheets y
+              luego presiona el botón de abajo. Si la pestaña no existe todavía, se creará
+              automáticamente con las columnas listas.
+            </p>
+
+            {bulkResult && (
+              <div
+                className={`p-3 rounded-2xl border whitespace-pre-line font-semibold ${
+                  bulkResult.status === 'ok'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-sky-50 border-sky-200 text-sky-800'
+                }`}
+              >
+                {bulkResult.message}
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                onClick={() => setShowBulkImport(false)}
+                disabled={isBusy}
+                className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                Cerrar
+              </button>
+              <button
+                onClick={async () => {
+                  const res = await onImportarMasivo();
+                  if (res) setBulkResult(res);
+                }}
+                disabled={isBusy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold cursor-pointer"
+              >
+                {isBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {isBusy ? 'Importando...' : 'Preparar Hoja / Ejecutar Importación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showNew && (
         <NewCompraModal

@@ -274,6 +274,20 @@ object SheetsApiClient {
         return parseDiccionarios(data?.optJSONArray("diccionarios"))
     }
 
+    fun importarComprasMasivas(
+        url: String,
+        token: String,
+        sessionToken: String
+    ): BulkImportResult {
+        val resp = postAction(url, token, sessionToken, "importarComprasMasivas", JSONObject())
+        val data = resp.optJSONObject("data")
+        return BulkImportResult(
+            status = data?.optString("status", "ok") ?: "ok",
+            procesados = data?.optInt("procesados", 0) ?: 0,
+            message = resp.optString("message", "Importación masiva finalizada.")
+        )
+    }
+
     private fun postAction(
         rawUrl: String,
         token: String,
